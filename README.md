@@ -1,6 +1,6 @@
 # streamdeck-toolkit
 
-[Elgato Stream Deck](https://www.elgato.com/stream-deck) 用プラグインの置き場。
+[Elgato Stream Deck](https://www.elgato.com/) 用プラグインの置き場。
 
 ## プラグイン一覧
 

@@ -1,5 +1,5 @@
 // Preloaded into the plugin process: fakes api.github.com so the GitHub checks need no account or network.
-// MOCK_GITHUB: ok (default) | no-access (403/404 like a token without the user scope) | rate-limit
+// MOCK_GITHUB: ok (default) | no-user-scope (gh OAuth token without `user`) | no-access (fine-grained PAT without Plan: read) | rate-limit
 // Requests are echoed to stderr as "[github] <path>" for the harness to assert on.
 const real = globalThis.fetch;
 const mode = process.env.MOCK_GITHUB ?? "ok";
@@ -23,6 +23,10 @@ globalThis.fetch = async (url, init) => {
 	process.stderr.write(`[github] ${u.pathname}\n`);
 	if (mode === "rate-limit") return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
 	if (u.pathname === "/user") return Response.json({ login: "e2e-user" });
+	// GitHub attaches X-OAuth-Scopes to every response for OAuth tokens; fine-grained PATs get none.
+	if (mode === "no-user-scope") {
+		return new Response('{"message":"Not Found"}', { status: 404, headers: { "x-oauth-scopes": "gist, read:org, repo, workflow" } });
+	}
 	if (mode === "no-access") return new Response('{"message":"Not Found","secret_detail":"e2e-body-must-not-be-logged"}', { status: 404 });
 	if (u.pathname === "/users/e2e-user/settings/billing/usage/summary") return Response.json(summary("e2e-user", { user: "e2e-user" }));
 	if (u.pathname === "/organizations/acme/settings/billing/usage/summary") return Response.json(summary("acme", { organization: "acme" }));

@@ -52,7 +52,8 @@
 			"cliTimeout": "CLI応答なし",
 			"cliFailed": "CLIエラー",
 			"cliUnavailable": "取得不可",
-			"badOrg": "組織名不正"
+			"badOrg": "組織名不正",
+			"needUserScope": "user権限が必要"
 		}
 	}
 }

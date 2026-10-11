@@ -52,7 +52,8 @@
 			"cliTimeout": "CLI timeout",
 			"cliFailed": "CLI error",
 			"cliUnavailable": "Unavailable",
-			"badOrg": "Bad org name"
+			"badOrg": "Bad org name",
+			"needUserScope": "Needs user scope"
 		}
 	}
 }
