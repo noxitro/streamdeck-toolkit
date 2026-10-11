@@ -30,11 +30,29 @@ export class GitHubUsageAction extends UsageAction<GitHubUsage, Settings> {
 		const label = t(metric === "copilot" ? "label.copilot" : `label.actions.${runner}`);
 		if (!data) return error ? { label, value: t(error.short, error.vars), level: "error" } : { label, value: "…", level: "neutral" };
 
+		const stale = !!error;
+		const warnAt = Number(s.warnAt ?? 70);
+		const critAt = Number(s.critAt ?? 90);
+
+		// Copilot: the monthly allowance as GitHub's Copilot settings show it ("% used"), when it could be read.
+		const quota = metric === "copilot" ? data.copilotQuota : undefined;
+		if (quota?.unlimited) return { label, value: formatCompact(quota.used), sub: t("value.unlimited"), level: "neutral", stale };
+		if (quota) {
+			return {
+				label,
+				value: `${formatPercent(quota.percentUsed)}%`,
+				percent: quota.percentUsed,
+				marker: quota.resetsAt ? periodElapsedPercent(quota.resetsAt) : monthElapsedPercent(data.year, data.month),
+				sub: `${formatCompact(quota.used)} / ${formatCompact(quota.entitlement)}`,
+				level: levelFor(quota.percentUsed, warnAt, critAt),
+				stale
+			};
+		}
+
 		const items = metric === "copilot" ? copilotItems(data.items) : actionsItems(data.items, runner);
 		const qty = sum(items, "grossQuantity");
 		const amount = sum(items, s.money === "net" ? "netAmount" : "grossAmount");
 		const budget = Number(s.budget) || 0;
-		const stale = !!error;
 
 		if (budget <= 0) {
 			return { label, value: formatCompact(qty), sub: `$${amount.toFixed(2)}`, level: "neutral", stale };
@@ -46,7 +64,7 @@ export class GitHubUsageAction extends UsageAction<GitHubUsage, Settings> {
 			sub: t("sub.budget", { pct: Math.round(pct), budget: formatCompact(budget) }),
 			percent: pct,
 			marker: monthElapsedPercent(data.year, data.month),
-			level: levelFor(pct, Number(s.warnAt ?? 70), Number(s.critAt ?? 90)),
+			level: levelFor(pct, warnAt, critAt),
 			stale
 		};
 	}
@@ -67,6 +85,20 @@ function copilotItems(items: UsageItem[]): UsageItem[] {
 
 function sum(items: UsageItem[], key: "grossQuantity" | "grossAmount" | "netAmount"): number {
 	return items.reduce((n, i) => n + (i[key] ?? 0), 0);
+}
+
+/** One decimal like GitHub's own display ("79.5"), without a trailing ".0". */
+function formatPercent(p: number): string {
+	return String(Math.round(p * 10) / 10);
+}
+
+/** How far through the allowance period we are; the period is the month before the reset date. */
+function periodElapsedPercent(resetsAt: string): number | undefined {
+	const end = Date.parse(resetsAt);
+	if (Number.isNaN(end)) return undefined;
+	const start = new Date(end);
+	start.setUTCMonth(start.getUTCMonth() - 1);
+	return (100 * (Date.now() - start.getTime())) / (end - start.getTime());
 }
 
 /** Billing months are UTC calendar months. */

@@ -5,7 +5,7 @@ Claude のプラン利用状況と GitHub の利用量を、Stream Deck のキ�
 | アクション | 表示できる項目 |
 | --- | --- |
 | Claude 利用状況 | 5時間枠 / 週間(全モデル)/ 週間(モデル別、例: Fable)/ 追加利用クレジット。リセットまでの残り時間と、時間の経過を示す目盛り付き |
-| GitHub 利用状況 | 今月の Copilot AI units / Actions 使用時間(全体・Linux・Windows・macOS)。月の上限を入れるとバーで表示 |
+| GitHub 利用状況 | Copilot: 月の上限に対する使用率(GitHub の Copilot 設定画面と同じ値、例: 79.5%)と「使用量 / 上限」、月の経過を示す目盛り。Actions: 今月の使用時間(全体・Linux・Windows・macOS)、月の上限を入れるとバーで表示 |
 
 - キーを押すと更新、長押し(0.6秒)で Claude / GitHub の利用状況ページを開きます。
 - 右上の黄色い点は、最後の更新に失敗したか、データが古いことを示します。
@@ -58,7 +58,7 @@ Claude のプラン利用状況と GitHub の利用量を、Stream Deck のキ�
 
 ### 組織のアカウントで使う場合
 
-- **GitHub Copilot**: ライセンスが組織や Enterprise で管理・課金されている場合、その利用量は個人の請求データに含まれません([GitHub の公式文書](https://docs.github.com/en/rest/billing/usage))。そのため、キーにはほとんど(または何も)表示されません。
+- **GitHub Copilot**: ライセンスが組織や Enterprise で管理・課金されている場合、その利用量は個人の請求データに含まれません([GitHub の公式文書](https://docs.github.com/en/rest/billing/usage))。上限に対するパーセントは個人ごとの値なので表示できる見込みですが、そうしたアカウントでは未確認です。
 - 組織の管理者は、設定画面の「組織名」に組織名を入れると、組織全体の利用量を表示できます。管理者以外が入れると「権限なし」になります。
 - **Claude**: 組織向けプラン(Team / Enterprise)で使用量が取得できるかは未確認です。
 
@@ -83,7 +83,7 @@ Claude のプラン利用状況と GitHub の利用量を、Stream Deck のキ�
 
 ## 注意
 
-- 使用量を返す仕組み(Claude Code の `/api/oauth/usage` と CLI の `get_usage`)は非公開・実験的な機能で、仕様が変わると動かなくなる可能性があります。
+- 使用量を返す仕組み(Claude Code の `/api/oauth/usage` と CLI の `get_usage`、Copilot の月の上限を返す `copilot_internal/user`)は非公開・実験的な機能で、仕様が変わると動かなくなる可能性があります。Copilot の上限が読めないときは、請求データの合計(units と金額)の表示に戻ります。
 - Anthropic・GitHub・Elgato とは関係のない個人プロジェクトです。Claude・GitHub・Copilot・Stream Deck は各社の商標で、ここでは対象のサービスを示すためだけに使っています。
 
 ## ライセンス
