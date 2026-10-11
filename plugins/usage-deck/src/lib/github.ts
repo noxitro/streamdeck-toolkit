@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import streamDeck from "@elgato/streamdeck";
+
 import { FetchError } from "./poller";
 
 export type UsageItem = {
@@ -19,6 +21,19 @@ export type GitHubUsage = {
 	year: number;
 	month: number;
 	items: UsageItem[];
+	/** The signed-in user's Copilot allowance, when it could be read (not for organization billing). */
+	copilotQuota?: CopilotQuota;
+};
+
+/** Monthly Copilot allowance ("premium interactions"), as Copilot's own clients and settings page show it. */
+export type CopilotQuota = {
+	/** Percent of the allowance used (100 − the server's percent_remaining); can exceed 100 with overage. */
+	percentUsed: number;
+	used: number;
+	entitlement: number;
+	unlimited: boolean;
+	/** ISO date the allowance resets. */
+	resetsAt?: string;
 };
 
 export type GitHubAuth = {
@@ -62,8 +77,55 @@ export async function fetchGitHubUsage(auth: GitHubAuth): Promise<GitHubUsage> {
 		account = cachedLogin.login;
 	}
 
-	const summary = await api<{ timePeriod: { year: number; month: number }; usageItems: UsageItem[] }>(route, token);
-	return { account, year: summary.timePeriod.year, month: summary.timePeriod.month, items: summary.usageItems ?? [] };
+	const [summary, copilotQuota] = await Promise.all([
+		api<{ timePeriod: { year: number; month: number }; usageItems: UsageItem[] }>(route, token),
+		// The allowance is per user, so it only makes sense next to the user's own billing.
+		org ? Promise.resolve(undefined) : fetchCopilotQuota(token)
+	]);
+	return { account, year: summary.timePeriod.year, month: summary.timePeriod.month, items: summary.usageItems ?? [], copilotQuota };
+}
+
+type QuotaSnapshot = {
+	entitlement?: number;
+	remaining?: number;
+	quota_remaining?: number;
+	percent_remaining?: number;
+	credits_used?: number;
+	unlimited?: boolean;
+};
+
+/**
+ * `GET /copilot_internal/user` — undocumented; it is what Copilot's clients read to show "% used" of the monthly
+ * allowance. Anything unexpected returns undefined, and the key falls back to the billing totals.
+ */
+async function fetchCopilotQuota(token: string): Promise<CopilotQuota | undefined> {
+	try {
+		const body = await api<{ quota_snapshots?: { premium_interactions?: QuotaSnapshot }; quota_reset_date_utc?: string; quota_reset_date?: string }>(
+			"/copilot_internal/user",
+			token
+		);
+		const q = body.quota_snapshots?.premium_interactions;
+		if (!q || typeof q.entitlement !== "number") return undefined;
+		const remaining = q.quota_remaining ?? q.remaining;
+		const used = typeof q.credits_used === "number" ? q.credits_used : typeof remaining === "number" ? q.entitlement - remaining : undefined;
+		const percentUsed =
+			typeof q.percent_remaining === "number"
+				? 100 - q.percent_remaining
+				: used !== undefined && q.entitlement > 0
+					? (100 * used) / q.entitlement
+					: undefined;
+		if (used === undefined || percentUsed === undefined) return undefined;
+		return {
+			percentUsed,
+			used,
+			entitlement: q.entitlement,
+			unlimited: q.unlimited === true,
+			resetsAt: body.quota_reset_date_utc ?? body.quota_reset_date ?? undefined
+		};
+	} catch (e) {
+		streamDeck.logger.info(`[github] Copilot allowance unavailable, showing billing totals: ${String(e instanceof Error ? e.message : e)}`);
+		return undefined;
+	}
 }
 
 async function ghCliToken(): Promise<string | undefined> {

@@ -1,5 +1,5 @@
 // Preloaded into the plugin process: fakes api.github.com so the GitHub checks need no account or network.
-// MOCK_GITHUB: ok (default) | no-user-scope (gh OAuth token without `user`) | no-access (fine-grained PAT without Plan: read) | rate-limit
+// MOCK_GITHUB: ok (default) | no-quota (copilot_internal unavailable) | unlimited | no-user-scope (gh OAuth token without `user`) | no-access (fine-grained PAT without Plan: read) | rate-limit
 // Requests are echoed to stderr as "[github] <path>" for the harness to assert on.
 const real = globalThis.fetch;
 const mode = process.env.MOCK_GITHUB ?? "ok";
@@ -23,6 +23,23 @@ globalThis.fetch = async (url, init) => {
 	process.stderr.write(`[github] ${u.pathname}\n`);
 	if (mode === "rate-limit") return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
 	if (u.pathname === "/user") return Response.json({ login: "e2e-user" });
+	if (u.pathname === "/copilot_internal/user") {
+		if (mode === "no-quota") return new Response('{"message":"Not Found"}', { status: 404 });
+		// Shape copied from a real reply; made-up figures.
+		return Response.json({
+			login: "e2e-user",
+			copilot_plan: "individual",
+			quota_reset_date: "2026-11-01",
+			quota_reset_date_utc: "2026-11-01T00:00:00.000Z",
+			quota_snapshots: {
+				chat: { entitlement: 0, remaining: 0, percent_remaining: 100, unlimited: true, quota_id: "chat" },
+				premium_interactions:
+					mode === "unlimited"
+						? { entitlement: 0, remaining: 0, quota_remaining: 0, percent_remaining: 100, credits_used: 525, unlimited: true, quota_id: "premium_interactions" }
+						: { entitlement: 1500, remaining: 974, quota_remaining: 974.5, percent_remaining: 65, credits_used: 525, unlimited: false, quota_id: "premium_interactions" }
+			}
+		});
+	}
 	// GitHub attaches X-OAuth-Scopes to every response for OAuth tokens; fine-grained PATs get none.
 	if (mode === "no-user-scope") {
 		return new Response('{"message":"Not Found"}', { status: 404, headers: { "x-oauth-scopes": "gist, read:org, repo, workflow" } });

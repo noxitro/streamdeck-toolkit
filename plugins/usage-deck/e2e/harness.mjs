@@ -184,8 +184,9 @@ console.log(`\n=== Phase A: plugin basics; GitHub ${REAL_GITHUB ? "over the real
 
 	const g1 = await h.waitFor(settled("g1"), { since: t0 });
 	save("github-copilot", g1);
-	check("A4 GitHub Copilot key shows AI units + $", !!g1 && textsOf(g1)[0] === "Copilot" && /^\$\d+\.\d\d$/.test(textsOf(g1)[2] ?? "")
-		&& (REAL_GITHUB || (textsOf(g1)[1] === "525" && textsOf(g1)[2] === "$5.25")), faceText(g1));
+	check("A4 Copilot key shows % of the monthly allowance (100 − percent_remaining), a bar and 'used / allowance'",
+		!!g1 && textsOf(g1)[0] === "Copilot" && /^\d+(\.\d)?%$/.test(textsOf(g1)[1] ?? "") && /^[\d,.k]+ \/ [\d,.k]+$/.test(textsOf(g1)[2] ?? "") && svgOf(g1).includes('y="98"')
+		&& (REAL_GITHUB || (textsOf(g1)[1] === "35%" && textsOf(g1)[2] === "525 / 1,500")), faceText(g1));
 
 	const g2 = await h.waitFor(settled("g2"), { since: t0 });
 	save("github-actions-budget", g2);
@@ -394,7 +395,8 @@ if (!REAL_GITHUB) {
 	const o0 = await h.waitFor(settled("o0"), { since: t0 });
 	save("github-org-copilot", o0);
 	check("B22 githubOrg → organization billing endpoint (Copilot billed to the org)",
-		!!o0 && textsOf(o0)[1] === "9,025" && h.stderr.join("").includes("[github] /organizations/acme/settings/billing/usage/summary") && !h.stderr.join("").includes("[github] /user\n"),
+		!!o0 && textsOf(o0)[1] === "9,025" && h.stderr.join("").includes("[github] /organizations/acme/settings/billing/usage/summary") && !h.stderr.join("").includes("[github] /user\n")
+			&& !h.stderr.join("").includes("/copilot_internal/"),
 		faceText(o0));
 	h.stop();
 }
@@ -404,6 +406,18 @@ if (!REAL_GITHUB) {
 	h.appear("o1", GITHUB, { metric: "copilot" }, 0);
 	const o1 = await h.waitFor(settled("o1"), { since: t0 });
 	check("B23 an organization name that isn't one is refused before any request", !!o1 && textsOf(o1)[1] === "Bad org name" && !h.stderr.join("").includes("/organizations/"), faceText(o1));
+	h.stop();
+}
+for (const [mode, expect, name] of REAL_GITHUB ? [] : [
+	["no-quota", (t) => t[1] === "525" && t[2] === "$5.25", "B31 Copilot allowance unreadable → falls back to the billing total (units + $)"],
+	["unlimited", (t) => t[1] === "525" && t[2] === "Unlimited", "B32 unlimited allowance → count + 'Unlimited', no %"]
+]) {
+	const h = await startHost({ preload: MOCK_GITHUB, env: { MOCK_GITHUB: mode }, globals: { githubToken: "ghp_e2e_mock" } });
+	const t0 = Date.now();
+	h.appear("q0", GITHUB, { metric: "copilot" }, 0);
+	const q0 = await h.waitFor(settled("q0"), { since: t0 });
+	save(`github-copilot-${mode}`, q0);
+	check(name, !!q0 && expect(textsOf(q0)), faceText(q0));
 	h.stop();
 }
 for (const [mode, expected, name] of REAL_GITHUB ? [] : [

@@ -28,7 +28,8 @@
 			"off": "Off",
 			"na": "n/a",
 			"notFound": "not found",
-			"loading": "Loading…"
+			"loading": "Loading…",
+			"unlimited": "Unlimited"
 		},
 		"sub": {
 			"budget": "{pct}% of {budget}"
