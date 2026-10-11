@@ -98,10 +98,14 @@ async function api<T>(route: string, token: string): Promise<T> {
 	if (rateLimited) throw new FetchError("err.rateLimit", `${res.status} ${route} (rate limited)`, true);
 	if (res.status === 401) throw new FetchError("err.auth", `401 ${route}`);
 	if (res.status === 403 || res.status === 404) {
-		const hint = route.startsWith("/organizations/")
-			? "needs an organization administrator token"
-			: "a gh token needs the user scope (gh auth refresh -h github.com -s user); a fine-grained PAT needs Plan: read";
-		throw new FetchError("err.noAccess", `${res.status} ${route}: ${hint}`);
+		if (route.startsWith("/organizations/")) throw new FetchError("err.noAccess", `${res.status} ${route}: needs an organization administrator token`);
+		// OAuth tokens (gh, classic PATs) list their scopes in this header; `gh auth login` doesn't grant `user`,
+		// which the user billing endpoint needs. Fine-grained PATs send no header: their missing permission can't be named.
+		const scopes = res.headers.get("x-oauth-scopes");
+		if (scopes !== null && !scopes.split(",").map((s) => s.trim()).includes("user")) {
+			throw new FetchError("err.needUserScope", `${res.status} ${route}: token scopes "${scopes}" lack user (gh auth refresh -h github.com -s user)`);
+		}
+		throw new FetchError("err.noAccess", `${res.status} ${route}: a fine-grained PAT needs the Plan (read) permission`);
 	}
 	throw new FetchError("err.http", `${res.status} ${route}`, res.status >= 500, { status: res.status });
 }

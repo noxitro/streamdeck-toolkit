@@ -6,19 +6,23 @@
 //   Phase R (only with E2E_REAL_CLAUDE=1): the real, auto-detected Claude Code CLI with the user's own login.
 // Unless Phase R is enabled, the real Claude Code CLI and the user's Claude login are never used.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
-const PLUGIN_DIR = fileURLToPath(new URL("../com.noxitro.usagedeck.sdPlugin/", import.meta.url));
+const SOURCE_PLUGIN_DIR = fileURLToPath(new URL("../com.noxitro.usagedeck.sdPlugin/", import.meta.url));
 const FAKE_CLI = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
 const MOCK_GITHUB = new URL("./mock-github.mjs", import.meta.url);
 const REAL_GITHUB = process.env.E2E_REAL_GITHUB === "1";
 /** GitHub via the stub (a token so `gh` is never asked), or the real API when E2E_REAL_GITHUB=1. */
 const github = (globals = {}) => (REAL_GITHUB ? { globals } : { preload: MOCK_GITHUB, globals: { githubToken: "ghp_e2e_mock", ...globals } });
-const PLUGIN_LOG = path.join(fileURLToPath(new URL("../com.noxitro.usagedeck.sdPlugin/logs/", import.meta.url)), "com.noxitro.usagedeck.0.log");
+// The SDK writes logs to <cwd>/logs, so the plugin runs from a temp copy: test logs never mix into the real plugin's.
+const PLUGIN_DIR = path.join(mkdtempSync(path.join(os.tmpdir(), "usagedeck-e2e-plugin-")), "com.noxitro.usagedeck.sdPlugin");
+cpSync(SOURCE_PLUGIN_DIR, PLUGIN_DIR, { recursive: true, filter: (src) => path.basename(src) !== "logs" });
+process.on("exit", () => rmSync(path.dirname(PLUGIN_DIR), { recursive: true, force: true }));
+const PLUGIN_LOG = path.join(PLUGIN_DIR, "logs", "com.noxitro.usagedeck.0.log");
 const pluginLog = () => { try { return readFileSync(PLUGIN_LOG, "utf8"); } catch { return ""; } };
 const OUT = new URL("./out/", import.meta.url);
 rmSync(OUT, { recursive: true, force: true });
@@ -403,7 +407,8 @@ if (!REAL_GITHUB) {
 	h.stop();
 }
 for (const [mode, expected, name] of REAL_GITHUB ? [] : [
-	["no-access", "No access", "B24 no billing access (e.g. gh token without the user scope) → 'No access'; response body not logged"],
+	["no-user-scope", "Needs user scope", "B24 gh token without the user scope → 'Needs user scope' (from X-OAuth-Scopes)"],
+	["no-access", "No access", "B24a no billing access and no scope header (fine-grained PAT) → 'No access'; response body not logged"],
 	["rate-limit", "Rate limit", "B25b 403 with x-ratelimit-remaining: 0 → 'Rate limit', not 'No access'"]
 ]) {
 	const h = await startHost({ preload: MOCK_GITHUB, env: { MOCK_GITHUB: mode }, globals: { githubToken: "ghp_e2e_mock" } });

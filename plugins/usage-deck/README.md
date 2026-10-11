@@ -40,11 +40,19 @@ Claude のプラン利用状況と GitHub の利用量を、Stream Deck のキ�
 
 ### GitHub
 
-- `gh auth login` 済みなら、設定は不要です。キーに「権限なし」と出る場合は、トークンに `user` スコープを追加します。
+- GitHub CLI に、`user` スコープ付きでログインします。普通の `gh auth login` では `user` スコープが付かず、課金データを読めません。
+
+  ```bash
+  gh auth login -s user
+  ```
+
+- すでにログイン済みの場合は、スコープだけを足せます(キーに「user権限が必要」と出たときも、これを実行します)。
 
   ```bash
   gh auth refresh -h github.com -s user
   ```
+
+  実行後にキーを押すと、すぐ取り直します。
 
 - `gh` を使わない場合は、設定画面の「トークン」に個人アクセストークンを入れます(fine-grained トークンなら、ユーザー権限の **Plan: read** が必要)。
 
@@ -63,7 +71,8 @@ Claude のプラン利用状況と GitHub の利用量を、Stream Deck のキ�
 | CLI未検出 | `claude` が見つかりません。設定画面で `claude.exe` のパスを指定してください |
 | CLI応答なし / CLIエラー | CLI が応答しないか、異常終了しました |
 | 未検出 | 選んだモデルの週間枠が、今のプランにはありません |
-| 権限なし | GitHub の課金データを読む権限がありません(上の「GitHub」を参照) |
+| user権限が必要 | GitHub CLI のトークンに `user` スコープがありません。`gh auth refresh -h github.com -s user` を実行してください |
+| 権限なし | GitHub の課金データを読む権限がありません。個人アクセストークンなら **Plan: read** の権限を、組織名を入れているなら組織の管理者権限を確認してください |
 | 制限中 | API のレート制限中です。自動で間隔を延ばして再試行します |
 
 ## プライバシー
