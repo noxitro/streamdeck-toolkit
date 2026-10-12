@@ -1,0 +1,21 @@
+{
+  "name": "openrouter-usage",
+  "version": "1.0.0",
+  "description": "",
+  "main": "plugin.js",
+  "scripts": {
+    "build": "esbuild src/plugin.ts --bundle --platform=node --target=es2020 --outfile=com.noxitro.streamdeck.openrouterusage.sdPlugin/plugin.js",
+    "watch": "esbuild src/plugin.ts --bundle --platform=node --target=es2020 --outfile=com.noxitro.streamdeck.openrouterusage.sdPlugin/plugin.js --watch",
+    "dev": "npm run watch"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@elgato/streamdeck": "^3.0.2",
+    "@types/node": "^26.6.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
