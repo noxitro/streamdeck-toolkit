@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>OpenRouter Usage Settings</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { padding: 20px; background: #1a1a2e; color: #eee; max-width: 400px; margin: 0 auto; }
+    h2 { color: #a78bfa; font-size: 18px; margin-bottom: 16px; border-bottom: 1px solid #333; padding-bottom: 8px; }
+    label { display: block; margin: 12px 0 4px; font-size: 12px; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
+    input, textarea { width: 100%; padding: 8px 10px; border: 1px solid #444; border-radius: 6px; background: #2a2a3e; color: #fff; font-size: 14px; }
+    input:focus, textarea:focus { outline: 2px solid #a78bfa; border-color: transparent; }
+    textarea { resize: vertical; min-height: 60px; }
+    .hint { font-size: 11px; color: #888; margin-top: 4px; }
+    button { margin-top: 16px; padding: 10px 16px; background: #a78bfa; color: #1a1a2e; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; width: 100%; }
+    button:hover { background: #8b5cf6; }
+  </style>
+</head>
+<body>
+  <h2>OpenRouter Usage</h2>
+  <label for="apiKey">API Key</label>
+  <input type="password" id="apiKey" placeholder="sk-or-v1-..." />
+  <div class="hint">Your OpenRouter API key from openrouter.ai</div>
+
+  <label for="label">Label</label>
+  <input type="text" id="label" value="A" />
+  <div class="hint">Shown in the title (e.g., A or B)</div>
+
+  <label for="format">Format</label>
+  <textarea id="format">{{label}}: {{rem}}/{{lim}} ({{pct}}%)</textarea>
+  <div class="hint">Variables: {{label}} {{rem}} {{lim}} {{used}} {{pct}} {{err}}</div>
+
+  <label for="errorFmt">Error Format</label>
+  <textarea id="errorFmt">{{label}}: ERR</textarea>
+
+  <label for="interval">Interval (seconds)</label>
+  <input type="number" id="interval" value="60" min="10" max="300" />
+
+  <button onclick="saveSettings()">Save Settings</button>
+
+  <script>
+    function getSettings() {
+      return {
+        apiKey: document.getElementById('apiKey').value,
+        label: document.getElementById('label').value,
+        format: document.getElementById('format').value,
+        errorFmt: document.getElementById('errorFmt').value,
+        interval: document.getElementById('interval').value,
+      };
+    }
+
+    function saveSettings() {
+      if (window.opencode && window.opencode.plugin) {
+        window.opencode.plugin.setSettings(getSettings());
+      } else if (window.connectElgatoStreamDeckSocket) {
+        window.connectElgatoStreamDeckSocket(6969, 'localhost', JSON.stringify({ event: 'setSettings', context: window.uuid || 'com.noxitro.streamdeck.openrouterusage.account-a', payload: { settings: getSettings() } }), function(success) {});
+      }
+      alert('Settings saved');
+    }
+
+    // Load settings from payload if available
+    (function() {
+      // Try to load from Stream Deck's payload mechanism
+      if (window.opencode && window.opencode.plugin && window.opencode.plugin.getSettings) {
+        window.opencode.plugin.getSettings(function(settings) {
+          if (settings) {
+            document.getElementById('apiKey').value = settings.apiKey || '';
+            document.getElementById('label').value = settings.label || 'A';
+            document.getElementById('format').value = settings.format || '{{label}}: {{rem}}/{{lim}} ({{pct}}%)';
+            document.getElementById('errorFmt').value = settings.errorFmt || '{{label}}: ERR';
+            document.getElementById('interval').value = settings.interval || '60';
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
