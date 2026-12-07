@@ -6,6 +6,12 @@
 			"runtimeExecutable": "python",
 			"runtimeArgs": ["-m", "http.server", "8765", "--directory", "plugins/usage-deck/com.noxitro.usagedeck.sdPlugin"],
 			"port": 8765
+		},
+		{
+			"name": "openrouter-pi-preview",
+			"runtimeExecutable": "python",
+			"runtimeArgs": ["-m", "http.server", "8766", "--directory", "plugins/openrouter-usage/com.noxitro.openrouterusage.sdPlugin"],
+			"port": 8766
 		}
 	]
 }

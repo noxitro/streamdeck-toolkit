@@ -2,3 +2,7 @@ plugins/usage-deck/com.noxitro.usagedeck.sdPlugin/ui/vendor/README.txt
 plugins/usage-deck/com.noxitro.usagedeck.sdPlugin/ui/vendor/sdpi-components.LICENSE.md
 plugins/usage-deck/com.noxitro.usagedeck.sdPlugin/ui/vendor/sdpi-components.js
 plugins/usage-deck/com.noxitro.usagedeck.sdPlugin/ui/vendor/lit.LICENSE.txt
+plugins/openrouter-usage/com.noxitro.openrouterusage.sdPlugin/ui/vendor/README.txt
+plugins/openrouter-usage/com.noxitro.openrouterusage.sdPlugin/ui/vendor/sdpi-components.LICENSE.md
+plugins/openrouter-usage/com.noxitro.openrouterusage.sdPlugin/ui/vendor/sdpi-components.js
+plugins/openrouter-usage/com.noxitro.openrouterusage.sdPlugin/ui/vendor/lit.LICENSE.txt

@@ -1,0 +1,27 @@
+{
+	"Name": "OpenRouter Usage",
+	"Description": "OpenRouter API key usage (today / this week / this month) and remaining credit on your keys.",
+	"Category": "OpenRouter Usage",
+	"com.noxitro.openrouterusage.key": {
+		"Name": "OpenRouter Usage",
+		"Tooltip": "OpenRouter API key usage and remaining credit. Press: refresh. Hold: open the activity page."
+	},
+	"Localization": {
+		"format": {
+			"limit": "{{label}}\n{{rem}} left\nday {{day}}",
+			"noLimit": "{{label}}\nmo {{month}}\nday {{day}}",
+			"error": "{{label}}\n{{err}}"
+		},
+		"reset": {
+			"daily": "daily",
+			"weekly": "weekly",
+			"monthly": "monthly"
+		},
+		"err": {
+			"noKey": "No key",
+			"auth": "Bad key",
+			"net": "Offline",
+			"rate": "Rate limit"
+		}
+	}
+}

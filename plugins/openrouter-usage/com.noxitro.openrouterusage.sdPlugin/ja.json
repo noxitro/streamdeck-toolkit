@@ -1,0 +1,27 @@
+{
+	"Name": "OpenRouter Usage",
+	"Description": "OpenRouter の API キーの利用額(今日・今週・今月)と残りクレジットをキーに表示します。",
+	"Category": "OpenRouter Usage",
+	"com.noxitro.openrouterusage.key": {
+		"Name": "OpenRouter 利用状況",
+		"Tooltip": "OpenRouter の API キーの利用額と残りクレジット。押すと更新、長押しで Activity ページを開きます。"
+	},
+	"Localization": {
+		"format": {
+			"limit": "{{label}}\n残 {{rem}}\n今日 {{day}}",
+			"noLimit": "{{label}}\n今月 {{month}}\n今日 {{day}}",
+			"error": "{{label}}\n{{err}}"
+		},
+		"reset": {
+			"daily": "毎日",
+			"weekly": "毎週",
+			"monthly": "毎月"
+		},
+		"err": {
+			"noKey": "キー未設定",
+			"auth": "キー無効",
+			"net": "通信エラー",
+			"rate": "制限中"
+		}
+	}
+}

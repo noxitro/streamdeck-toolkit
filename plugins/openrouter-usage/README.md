@@ -1,20 +1,84 @@
-# OpenRouter Usage Stream Deck Plugin
+# OpenRouter Usage(Stream Deck プラグイン)
 
-Displays OpenRouter API key usage/remaining for 2 accounts (A/B) on Stream Deck buttons.
+[OpenRouter](https://openrouter.ai/) の API キーの利用額と残りクレジットを、Stream Deck のキーに表示します。
 
-## Features
-- Two separate actions (Account A / Account B)
-- Polls OpenRouter /v1/key to show remaining/limit/%
-- Configurable update interval and display format
-- Stores API keys locally in Stream Deck settings (never committed)
+- 1つのキーに1つの API キーを表示します。キーを複数置けば、複数のアカウントやキーを並べて見られます(ラベルで「A」「B」などと区別)。
+- 上限(クレジットの上限)を設定したキーは「残り」と「今日の利用額」、上限のないキーは「今月」と「今日」の利用額を表示します。
+- 表示形式は自由に変えられ、今日・今週・今月・累計の利用額、上限、使用率、リセット周期を組み合わせられます。
+- キーを押すと更新、長押し(0.6秒)で OpenRouter の Activity ページを開きます。
+- 表示は Stream Deck アプリの言語に合わせて日本語か英語になります。
 
-## Settings (Property Inspector)
-- Account Label (e.g. A, B)
-- OpenRouter API Key (sk-or-v1-...)
-- Update Interval (seconds, default 60)
-- Display Format (placeholders: {{label}}, {{rem}}, {{lim}}, {{used}}, {{pct}}, {{err}})
-- Error Display (e.g. {{label}}: ERR)
+開発者向けの情報は [DEVELOPMENT.md](DEVELOPMENT.md) にあります。ほかのプラグインは[一覧](../../README.md)を見てください。
 
-## Safety
-- Keep your API keys local. Do not commit them.
-- Avoid very short intervals (<30s) to prevent rate limits.
+## 必要なもの
+
+- Stream Deck アプリ 7.1 以上(Windows 10 以上 / macOS 12 以上)
+- OpenRouter の API キー(通常のキーで足ります。管理用キーは不要です)
+
+## インストール
+
+1. [Releases(openrouter-usage)](https://github.com/noxitro/streamdeck-toolkit/releases?q=openrouter-usage&expanded=true) から最新の `com.noxitro.openrouterusage.streamDeckPlugin` をダウンロードします。
+2. ダブルクリックすると Stream Deck アプリが開き、インストールされます。
+3. アクション一覧の「OpenRouter Usage」から「OpenRouter 利用状況」をキーにドラッグします。
+
+更新するときは、新しい版の `.streamDeckPlugin` を同じようにダブルクリックします。自動更新はありません。
+
+## 初回の設定
+
+1. openrouter.ai の **Keys** で API キーを作ります(既存のキーでも構いません)。上限を表示したい場合は、そのキーに Credit limit を設定しておきます。
+2. Stream Deck でキーを選び、設定画面の「API キー」に貼り付けます。
+3. 必要なら「ラベル」(既定は `A`、空欄なら表示しない)と「更新間隔」(30〜300秒、既定60秒)を変えます。
+
+## 表示形式
+
+「表示形式」が空欄なら、次の既定の表示になります。改行で行を分けます。
+
+| キーの種類 | 既定の表示(日本語) |
+| --- | --- |
+| 上限あり | `{{label}}` / `残 {{rem}}` / `今日 {{day}}` |
+| 上限なし | `{{label}}` / `今月 {{month}}` / `今日 {{day}}` |
+
+使える変数は次のとおりです。金額は米ドルで、`$4.21`、`$1,234`、`<$0.01` のように表示します。
+
+| 変数 | 内容 |
+| --- | --- |
+| `{{label}}` | ラベル。空欄のときは、その行ごと表示しません |
+| `{{rem}}` | 上限までの残り。リセット周期があるキーは今の周期の残り。上限なしは `∞` |
+| `{{lim}}` | 上限額。上限なしは `∞` |
+| `{{pct}}` | 上限に対する使用率(%の数字)。上限なしは `-` |
+| `{{reset}}` | 上限のリセット周期(毎日・毎週・毎月)。リセットなしは `-` |
+| `{{day}}` `{{week}}` `{{month}}` | 今日・今週(月曜から)・今月の利用額。区切りは UTC 基準 |
+| `{{used}}` | 累計の利用額 |
+| `{{err}}` | エラーの内容(「エラー時の表示」でのみ使用) |
+
+例: `{{label}} {{pct}}%` / `{{rem}} / {{lim}}` と書くと、「A 25%」「$7.50 / $10.00」の2行になります。
+
+### エラー表示
+
+| 表示 | 意味 |
+| --- | --- |
+| キー未設定 | API キーが入っていない |
+| キー無効 | キーが間違っているか、削除・無効化された(HTTP 401) |
+| 制限中 | OpenRouter のレート制限(HTTP 429)。更新間隔を長くしてください |
+| 通信エラー | ネットワークにつながらない、または15秒以内に応答がない |
+| ERR 番号 / ERR DATA | そのほかの HTTP エラー、または想定外の応答 |
+
+## アカウント全体の残高について
+
+このプラグインが表示するのは、**API キーごと**の利用額と上限です(OpenRouter の `GET /api/v1/key`)。アカウント全体の購入額と残高を返す `GET /api/v1/credits` は管理用キー(Management key)でしか呼べないため、今は使っていません。
+
+## プライバシー
+
+- API キーは、そのキーの Stream Deck 設定(ローカル)にだけ保存され、openrouter.ai 以外には送りません。
+- ログには HTTP のステータスだけを書き、API キーや応答の本文は書きません。
+
+## 注意
+
+- OpenRouter とは関係のない個人プロジェクトです。OpenRouter・Stream Deck は各社の商標で、ここでは対象のサービスを示すためだけに使っています。
+
+## ライセンス
+
+[MIT License](../../LICENSE)。配布パッケージに含まれる第三者のソフトウェアとそのライセンスは次のとおりです。
+
+- `bin/THIRD_PARTY_NOTICES.txt`: プラグイン本体にバンドルした npm パッケージ(@elgato/streamdeck など。ビルド時に自動生成)
+- `ui/vendor/`: 設定画面の sdpi-components(MIT)と、その中の Lit(BSD-3-Clause)

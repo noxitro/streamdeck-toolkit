@@ -7,6 +7,7 @@
 | プラグイン | できること | ダウンロード | 説明書 |
 | --- | --- | --- | --- |
 | Usage Deck | Claude のプラン利用状況(5時間枠・週間・モデル別・追加利用)と、GitHub の Copilot / Actions の利用量をキーに表示 | [Releases](https://github.com/noxitro/streamdeck-toolkit/releases?q=usage-deck&expanded=true) | [README](plugins/usage-deck/README.md) |
+| OpenRouter Usage | OpenRouter の API キーごとの利用額(今日・今週・今月・累計)と、上限までの残りクレジットをキーに表示 | [Releases](https://github.com/noxitro/streamdeck-toolkit/releases?q=openrouter-usage&expanded=true) | [README](plugins/openrouter-usage/README.md) |
 
 ## インストールのしかた(共通)
 
