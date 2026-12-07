@@ -443,6 +443,41 @@ if (!REAL_GITHUB) {
 	check("B23 an organization name that isn't one is refused before any request", !!o1 && textsOf(o1)[1] === "Bad org name" && !h.stderr.join("").includes("/organizations/"), faceText(o1));
 	h.stop();
 }
+// Actions minutes left of the included compute (stub: $1.80 Linux + $2.00 Windows in a private repository count;
+// a public repository's run, a larger runner and storage don't).
+for (const [mode, globals, keys, name] of REAL_GITHUB ? [] : [
+	["ok", {}, [
+		[{ metric: "actions-left" }, (t) => t[0] === "Actions left" && t[1] === "2,366 min" && t[2] === "$14.20 / $18"],
+		[{ metric: "actions-left", runner: "windows" }, (t) => t[0] === "Win left" && t[1] === "1,420 min"],
+		[{ metric: "actions-left", runner: "macos", included: "12" }, (t) => t[0] === "Mac left" && t[1] === "132 min" && t[2] === "$8.20 / $12"]
+	], "B33 Actions left: Pro plan ($18) minus private standard-runner use ($3.80), in Linux / Windows / macOS minutes; 'Included' overrides the plan"],
+	["pool-spent", {}, [[{ metric: "actions-left" }, (t, svg) => t[1] === "0 min" && t[2] === "Over: $3.00" && svg.includes("#f87171")]],
+		"B34 included amount used up → 0 min, red, and the billed amount"],
+	["unknown-plan", {}, [
+		[{ metric: "actions-left" }, (t) => t[1] === "Set plan"],
+		[{ metric: "actions-left", included: "18" }, (t) => t[1] === "2,366 min"]
+	], "B35 plan name not known → 'Set plan' until 'Included' is chosen"],
+	["no-detail", {}, [
+		[{ metric: "actions-left" }, (t) => t[1] === "Unavailable"],
+		[{ metric: "copilot" }, (t) => t[1] === "35%"]
+	], "B36 detailed usage unreadable → only the Actions-left key says 'Unavailable'; other GitHub keys are unaffected"],
+	["ok", { githubOrg: "acme" }, [[{ metric: "actions-left" }, (t) => t[1] === "1,366 min" && t[2] === "$8.20 / $12"]],
+		"B37 organization: its plan (Free, $12) and its usage; repository names without the owner are matched too"]
+]) {
+	const h = await startHost({ preload: MOCK_GITHUB, env: { MOCK_GITHUB: mode }, globals: { githubToken: "ghp_e2e_mock", ...globals } });
+	const t0 = Date.now();
+	keys.forEach(([settings], i) => h.appear(`p${i}`, GITHUB, settings, i));
+	const faces = [];
+	let ok = true;
+	for (const [i, [, expect]] of keys.entries()) {
+		const face = await h.waitFor(settled(`p${i}`), { since: t0 });
+		save(`github-actions-left-${mode}${globals.githubOrg ? "-org" : ""}-${i}`, face);
+		faces.push(faceText(face));
+		ok &&= !!face && expect(textsOf(face), svgOf(face));
+	}
+	check(name, ok && (!globals.githubOrg || h.stderr.join("").includes("[github] /orgs/acme/repos")), faces.join("  //  "));
+	h.stop();
+}
 for (const [mode, expect, name] of REAL_GITHUB ? [] : [
 	["no-quota", (t) => t[1] === "525" && t[2] === "$5.25", "B31 Copilot allowance unreadable → falls back to the billing total (units + $)"],
 	["unlimited", (t) => t[1] === "525" && t[2] === "Unlimited", "B32 unlimited allowance → count + 'Unlimited', no %"]
@@ -485,6 +520,12 @@ console.log("\n=== Phase C: Stream Deck language = ja ===");
 	const jg = await h.waitFor(settled("jg"), { since: t0 });
 	save("ja-github-actions-budget", jg);
 	check("C2 ja: budget line is Japanese", !!jg && /^上限2,000の\d+%$/.test(textsOf(jg)[2] ?? ""), faceText(jg));
+	const t1 = Date.now();
+	h.appear("jl", GITHUB, { metric: "actions-left" }, 2);
+	const jl = await h.waitFor(settled("jl"), { since: t1 });
+	save("ja-github-actions-left", jl);
+	check("C2b ja: Actions left reads '残り' and minutes as '分'", !!jl && textsOf(jl)[0] === "Actions 残り" && /^[\d,.k]+分$|^枠を設定$/.test(textsOf(jl)[1] ?? "")
+		&& (REAL_GITHUB || textsOf(jl)[1] === "2,366分"), faceText(jl));
 	h.stop();
 }
 {
