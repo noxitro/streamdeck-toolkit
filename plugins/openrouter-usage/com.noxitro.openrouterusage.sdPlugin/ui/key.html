@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+	<title>OpenRouter Usage Settings</title>
+	<meta charset="utf-8" />
+	<script src="vendor/sdpi-components.js"></script>
+	<script src="i18n.js"></script>
+	<style>
+		code { white-space: nowrap; }
+		.vars td { padding: 1px 6px 1px 0; vertical-align: top; }
+	</style>
+</head>
+<body>
+	<sdpi-item label="__MSG_apiKey__">
+		<sdpi-password setting="apiKey" placeholder="sk-or-v1-…"></sdpi-password>
+	</sdpi-item>
+	<sdpi-item label="__MSG_label__">
+		<sdpi-textfield setting="label" default="A" placeholder="__MSG_labelPlaceholder__"></sdpi-textfield>
+	</sdpi-item>
+	<sdpi-item label="__MSG_format__">
+		<sdpi-textarea setting="format" rows="3" placeholder="__MSG_formatPlaceholder__"></sdpi-textarea>
+	</sdpi-item>
+	<sdpi-item label="__MSG_errorFmt__">
+		<sdpi-textarea setting="errorFmt" rows="2" placeholder="__MSG_formatPlaceholder__"></sdpi-textarea>
+	</sdpi-item>
+	<sdpi-item label="__MSG_interval__">
+		<sdpi-range setting="interval" min="30" max="300" step="30" default="60" showlabels></sdpi-range>
+	</sdpi-item>
+
+	<details class="sdpi-item">
+		<summary>__MSG_help__</summary>
+		<div data-lang="en">
+			<p>One key shows one API key. Create a key at openrouter.ai → Keys; an ordinary key is enough. The key is kept in this key's Stream Deck settings and is sent only to openrouter.ai.</p>
+			<p>Leave Format blank for the built-in display: remaining credit and today's spend when the key has a credit limit, this month's and today's spend when it has none. Use a new line to split the title.</p>
+			<table class="vars">
+				<tr><td><code>{{label}}</code></td><td>Label</td></tr>
+				<tr><td><code>{{rem}}</code></td><td>Remaining under the limit (∞ without one)</td></tr>
+				<tr><td><code>{{lim}}</code></td><td>Credit limit (∞ without one)</td></tr>
+				<tr><td><code>{{pct}}</code></td><td>% of the limit used (- without one)</td></tr>
+				<tr><td><code>{{reset}}</code></td><td>When the limit resets (daily / weekly / monthly, - if never)</td></tr>
+				<tr><td><code>{{day}}</code> <code>{{week}}</code> <code>{{month}}</code></td><td>Spend today / this week (from Monday) / this month, in UTC</td></tr>
+				<tr><td><code>{{used}}</code></td><td>All-time spend</td></tr>
+				<tr><td><code>{{err}}</code></td><td>Error text (Error format only)</td></tr>
+			</table>
+			<p>Amounts are in US dollars. Press to refresh, hold to open the OpenRouter activity page.</p>
+		</div>
+		<div data-lang="ja">
+			<p>1つのキーに1つの API キーを表示します。API キーは openrouter.ai の Keys で作れます(通常のキーで足ります)。キーはこのキーの Stream Deck 設定に保存され、openrouter.ai 以外には送りません。</p>
+			<p>表示形式が空欄なら既定の表示になります。上限のあるキーは「残り」と「今日」、上限のないキーは「今月」と「今日」の利用額です。改行で行を分けられます。</p>
+			<table class="vars">
+				<tr><td><code>{{label}}</code></td><td>ラベル</td></tr>
+				<tr><td><code>{{rem}}</code></td><td>上限までの残り(上限なしは ∞)</td></tr>
+				<tr><td><code>{{lim}}</code></td><td>上限額(上限なしは ∞)</td></tr>
+				<tr><td><code>{{pct}}</code></td><td>上限に対する使用率 %(上限なしは -)</td></tr>
+				<tr><td><code>{{reset}}</code></td><td>上限のリセット周期(毎日・毎週・毎月、リセットなしは -)</td></tr>
+				<tr><td><code>{{day}}</code> <code>{{week}}</code> <code>{{month}}</code></td><td>今日・今週(月曜から)・今月の利用額(UTC 基準)</td></tr>
+				<tr><td><code>{{used}}</code></td><td>累計の利用額</td></tr>
+				<tr><td><code>{{err}}</code></td><td>エラーの内容(エラー時の表示でのみ使用)</td></tr>
+			</table>
+			<p>金額は米ドルです。押すと更新、長押しで OpenRouter の Activity ページを開きます。</p>
+		</div>
+	</details>
+</body>
+</html>

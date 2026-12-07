@@ -9,3 +9,6 @@ node_modules/
 
 # Local agent instructions (point at private resources)
 CLAUDE.md
+
+# Local secrets (API keys for manual testing)
+.env
