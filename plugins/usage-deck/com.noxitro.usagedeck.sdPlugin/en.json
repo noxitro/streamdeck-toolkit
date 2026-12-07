@@ -8,7 +8,7 @@
 	},
 	"com.noxitro.usagedeck.github": {
 		"Name": "GitHub Usage",
-		"Tooltip": "This month's GitHub Copilot AI units or Actions minutes. Press: refresh. Hold: open billing usage."
+		"Tooltip": "This month's GitHub Copilot AI units, Actions minutes, or Actions minutes left. Press: refresh. Hold: open billing usage."
 	},
 	"Localization": {
 		"label": {
@@ -22,9 +22,17 @@
 				"windows": "Actions Win",
 				"macos": "Actions Mac"
 			},
+			"actionsLeft": {
+				"all": "Actions left",
+				"linux": "Linux left",
+				"windows": "Win left",
+				"macos": "Mac left"
+			},
 			"seven_day_model": "{model} wk"
 		},
 		"value": {
+			"minutes": "{n} min",
+			"setIncluded": "Set plan",
 			"off": "Off",
 			"na": "n/a",
 			"notFound": "not found",
@@ -33,6 +41,7 @@
 		},
 		"sub": {
 			"budget": "{pct}% of {budget}",
+			"billed": "Over: ${amount}",
 			"pressLogin": "Press to sign in"
 		},
 		"login": {
@@ -66,7 +75,8 @@
 			"cliFailed": "CLI error",
 			"cliUnavailable": "Unavailable",
 			"badOrg": "Bad org name",
-			"needUserScope": "Needs user scope"
+			"needUserScope": "Needs user scope",
+			"poolUnavailable": "Unavailable"
 		}
 	}
 }

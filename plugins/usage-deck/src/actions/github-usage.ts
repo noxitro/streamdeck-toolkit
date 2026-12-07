@@ -1,6 +1,6 @@
 import { action } from "@elgato/streamdeck";
 
-import type { GitHubUsage, UsageItem } from "../lib/github";
+import type { ActionsPool, GitHubUsage, UsageItem } from "../lib/github";
 import type { LoginRequest } from "../lib/login";
 import type { FetchError, Snapshot } from "../lib/poller";
 import { t } from "../lib/i18n";
@@ -8,10 +8,15 @@ import { formatCompact, type KeyFace, levelFor } from "../lib/render";
 import { githubLoginFor, githubPoller } from "../lib/sources";
 import { UsageAction } from "./usage-action";
 
+type Runner = "all" | "linux" | "windows" | "macos";
+
 type Settings = {
-	metric?: "copilot" | "actions";
-	/** Actions only: which runner OS to count. */
-	runner?: "all" | "linux" | "windows" | "macos";
+	/** "actions-left": what is left of the month's included Actions compute, in minutes. */
+	metric?: "copilot" | "actions" | "actions-left";
+	/** Actions: which runner OS to count. Actions left: whose per-minute price turns the dollars left into minutes. */
+	runner?: Runner;
+	/** Actions left: the included compute in USD, or "auto" to take it from the account's plan. */
+	included?: "auto" | "12" | "18" | "300";
 	/** Optional monthly allowance; enables the bar and threshold colors. */
 	budget?: number | string;
 	/** Which amount to show under the quantity when no budget is set. */
@@ -32,12 +37,14 @@ export class GitHubUsageAction extends UsageAction<GitHubUsage, Settings> {
 	protected face({ data, error }: Snapshot<GitHubUsage>, s: Settings): KeyFace {
 		const metric = s.metric ?? "copilot";
 		const runner = s.runner ?? "all";
-		const label = t(metric === "copilot" ? "label.copilot" : `label.actions.${runner}`);
+		const label = t(metric === "copilot" ? "label.copilot" : metric === "actions-left" ? `label.actionsLeft.${runner}` : `label.actions.${runner}`);
 		if (!data) return error ? this.errorFace(label, error) : { label, value: "…", level: "neutral" };
 
 		const stale = !!error;
 		const warnAt = Number(s.warnAt ?? 70);
 		const critAt = Number(s.critAt ?? 90);
+
+		if (metric === "actions-left") return { ...actionsLeftFace(data, s, runner), label, stale };
 
 		// Copilot: the monthly allowance as GitHub's Copilot settings show it ("% used"), when it could be read.
 		const quota = metric === "copilot" ? data.copilotQuota : undefined;
@@ -75,7 +82,32 @@ export class GitHubUsageAction extends UsageAction<GitHubUsage, Settings> {
 	}
 }
 
-function actionsItems(items: UsageItem[], runner: NonNullable<Settings["runner"]>): UsageItem[] {
+/**
+ * GitHub's per-minute prices of the standard runners (Linux 2-core, Windows 2-core, macOS), which turn the
+ * included dollars into minutes. "All" counts in Linux minutes, as GitHub's own guide to the included amount does.
+ */
+const PRICE_PER_MINUTE: Record<Runner, number> = { all: 0.006, linux: 0.006, windows: 0.01, macos: 0.062 };
+
+/** Minutes left of the included compute, a bar of the dollars used and the dollars left (or billed beyond it). */
+function actionsLeftFace(data: GitHubUsage, s: Settings, runner: Runner): Omit<KeyFace, "label"> {
+	const pool: ActionsPool | undefined = data.actionsPool;
+	if (!pool) return { value: t("err.poolUnavailable"), level: "error" };
+	const allowance = s.included && s.included !== "auto" ? Number(s.included) : pool.allowance;
+	if (!allowance) return { value: t("value.setIncluded"), level: "error" };
+
+	const left = Math.max(0, allowance - pool.used);
+	const pct = (100 * pool.used) / allowance;
+	return {
+		// The epsilon keeps float division from losing a whole minute ($14.20 / $0.01 = 1419.999…).
+		value: t("value.minutes", { n: formatCompact(Math.floor(left / PRICE_PER_MINUTE[runner] + 1e-6)) }),
+		sub: pool.billed > 0 ? t("sub.billed", { amount: pool.billed.toFixed(2) }) : `$${left.toFixed(2)} / $${allowance}`,
+		percent: pct,
+		marker: monthElapsedPercent(data.year, data.month),
+		level: levelFor(pct, Number(s.warnAt ?? 70), Number(s.critAt ?? 90))
+	};
+}
+
+function actionsItems(items: UsageItem[], runner: Runner): UsageItem[] {
 	return items.filter(
 		(i) => i.product === "Actions" && i.unitType === "minutes" && (runner === "all" || i.sku.includes(runner))
 	);

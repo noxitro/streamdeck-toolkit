@@ -23,6 +23,21 @@ export type GitHubUsage = {
 	items: UsageItem[];
 	/** The signed-in user's Copilot allowance, when it could be read (not for organization billing). */
 	copilotQuota?: CopilotQuota;
+	/** How much of the month's included Actions compute is used; undefined when it could not be read. */
+	actionsPool?: ActionsPool;
+};
+
+/**
+ * The month's included Actions compute. GitHub grants it as a dollar amount (Free $12, Pro/Team $18,
+ * Enterprise Cloud $300), shared by standard GitHub-hosted runners in private and internal repositories.
+ */
+export type ActionsPool = {
+	/** The included amount in USD for the account's plan, when the plan is one we know. */
+	allowance?: number;
+	/** USD of standard-runner use in private/internal repositories this month, before the included discount. */
+	used: number;
+	/** USD of that use billed beyond the included amount. */
+	billed: number;
 };
 
 /** Monthly Copilot allowance ("premium interactions"), as Copilot's own clients and settings page show it. */
@@ -46,7 +61,19 @@ export type GitHubAuth = {
 	githubOrg?: string;
 };
 
-let cachedLogin: { token: string; login: string } | undefined;
+let cachedLogin: { token: string; login: string; plan?: string } | undefined;
+
+/**
+ * Included Actions compute (USD/month) by plan name, as GET /user and GET /orgs/{org} report it. GitHub documents
+ * the amounts per plan but not the names, so an unknown name leaves the allowance to the key's settings.
+ */
+const INCLUDED_USD: Record<string, number> = { free: 12, pro: 18, team: 18, enterprise: 300 };
+
+/**
+ * SKUs of the standard GitHub-hosted runners, the only ones that draw on the included compute. Larger runners,
+ * storage and self-hosted runners don't.
+ */
+const STANDARD_RUNNER_SKUS = new Set(["actions_linux", "actions_linux_slim", "actions_linux_arm", "actions_windows", "actions_windows_arm", "actions_macos"]);
 
 /** GitHub account names: alphanumerics and single hyphens, ≤ 39 chars. Anything else never reaches the URL. */
 const ACCOUNT_NAME = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
@@ -70,19 +97,76 @@ export async function fetchGitHubUsage(auth: GitHubAuth): Promise<GitHubUsage> {
 		account = org;
 	} else {
 		if (cachedLogin?.token !== token) {
-			const user = await api<{ login: string }>("/user", token);
-			cachedLogin = { token, login: user.login };
+			const user = await api<{ login: string; plan?: { name?: string } }>("/user", token);
+			cachedLogin = { token, login: user.login, plan: user.plan?.name };
 		}
 		route = `/users/${cachedLogin.login}/settings/billing/usage/summary`;
 		account = cachedLogin.login;
 	}
 
-	const [summary, copilotQuota] = await Promise.all([
+	const [summary, copilotQuota, actionsPool] = await Promise.all([
 		api<{ timePeriod: { year: number; month: number }; usageItems: UsageItem[] }>(route, token),
 		// The allowance is per user, so it only makes sense next to the user's own billing.
-		org ? Promise.resolve(undefined) : fetchCopilotQuota(token)
+		org ? Promise.resolve(undefined) : fetchCopilotQuota(token),
+		fetchActionsPool(token, org ? { org } : { user: account, plan: cachedLogin?.plan })
 	]);
-	return { account, year: summary.timePeriod.year, month: summary.timePeriod.month, items: summary.usageItems ?? [], copilotQuota };
+	return { account, year: summary.timePeriod.year, month: summary.timePeriod.month, items: summary.usageItems ?? [], copilotQuota, actionsPool };
+}
+
+type DetailedUsageItem = {
+	product?: string;
+	sku?: string;
+	grossAmount?: number;
+	netAmount?: number;
+	repositoryName?: string;
+};
+
+/**
+ * How much of the included Actions compute this month's use has taken. No endpoint reports it: the billing
+ * reports count free public-repository runs as discounted usage too, so the included part is rebuilt from the
+ * detailed usage (`GET …/settings/billing/usage`, one row per day, SKU and repository) by keeping
+ * standard-runner rows outside the account's public repositories. Anything unexpected returns undefined
+ * and only this key face says so.
+ */
+async function fetchActionsPool(token: string, owner: { org: string } | { user: string; plan?: string }): Promise<ActionsPool | undefined> {
+	const now = new Date();
+	const period = `year=${now.getUTCFullYear()}&month=${now.getUTCMonth() + 1}`;
+	const isOrg = "org" in owner;
+	const name = isOrg ? owner.org : owner.user;
+	try {
+		const [usage, publicRepos, plan] = await Promise.all([
+			api<{ usageItems?: DetailedUsageItem[] }>(`/${isOrg ? "organizations" : "users"}/${name}/settings/billing/usage?${period}`, token),
+			listPublicRepos(token, isOrg ? `/orgs/${name}/repos?type=public` : `/users/${name}/repos?type=owner`),
+			isOrg ? api<{ plan?: { name?: string } }>(`/orgs/${name}`, token).then((o) => o.plan?.name) : Promise.resolve(owner.plan)
+		]);
+		let used = 0;
+		let billed = 0;
+		for (const i of usage.usageItems ?? []) {
+			if (i.product?.toLowerCase() !== "actions" || !STANDARD_RUNNER_SKUS.has(i.sku ?? "")) continue;
+			if (i.repositoryName && publicRepos.has(i.repositoryName.toLowerCase())) continue;
+			used += i.grossAmount ?? 0;
+			billed += i.netAmount ?? 0;
+		}
+		return { allowance: plan ? INCLUDED_USD[plan.toLowerCase()] : undefined, used, billed };
+	} catch (e) {
+		streamDeck.logger.info(`[github] included Actions usage unavailable: ${String(e instanceof Error ? e.message : e)}`);
+		return undefined;
+	}
+}
+
+/** Names of the account's public repositories, both "name" and "owner/name", lowercased. */
+async function listPublicRepos(token: string, route: string): Promise<Set<string>> {
+	const names = new Set<string>();
+	for (let page = 1; page <= 10; page++) {
+		const repos = await api<{ name: string; full_name: string; private?: boolean }[]>(`${route}&per_page=100&page=${page}`, token);
+		for (const r of repos) {
+			if (r.private) continue;
+			names.add(r.name.toLowerCase());
+			names.add(r.full_name.toLowerCase());
+		}
+		if (repos.length < 100) break;
+	}
+	return names;
 }
 
 type QuotaSnapshot = {

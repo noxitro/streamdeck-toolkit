@@ -1,5 +1,6 @@
 // Preloaded into the plugin process: fakes api.github.com so the GitHub checks need no account or network.
 // MOCK_GITHUB: ok (default) | no-quota (copilot_internal unavailable) | unlimited | no-user-scope (gh OAuth token without `user`) | no-access (fine-grained PAT without Plan: read) | rate-limit | bad-token (401)
+//   Included Actions compute: unknown-plan (plan name we don't know) | pool-spent (Free plan, used up and billed) | no-detail (detailed usage unavailable)
 // Requests are echoed to stderr as "[github] <path>" for the harness to assert on.
 const real = globalThis.fetch;
 const mode = process.env.MOCK_GITHUB ?? "ok";
@@ -17,13 +18,38 @@ const summary = (account, extra) => ({
 	]
 });
 
+// Detailed usage rows (made-up figures). Included use: $1.80 Linux + $2.00 Windows in the private repository.
+// Not included: the public repository's run, a larger runner, storage and Copilot.
+const detailed = (prefix) =>
+	mode === "pool-spent"
+		? [{ date: "2026-10-20T00:00:00Z", product: "actions", sku: "actions_linux", quantity: 2500, unitType: "Minutes", pricePerUnit: 0.006, grossAmount: 15, discountAmount: 12, netAmount: 3, repositoryName: `${prefix}private-app` }]
+		: [
+				{ date: "2026-10-02T00:00:00Z", product: "actions", sku: "actions_linux", quantity: 300, unitType: "Minutes", pricePerUnit: 0.006, grossAmount: 1.8, discountAmount: 1.8, netAmount: 0, repositoryName: `${prefix}private-app` },
+				{ date: "2026-10-02T00:00:00Z", product: "actions", sku: "actions_linux", quantity: 1000, unitType: "Minutes", pricePerUnit: 0.006, grossAmount: 6, discountAmount: 6, netAmount: 0, repositoryName: `${prefix}site` },
+				{ date: "2026-10-03T00:00:00Z", product: "actions", sku: "actions_windows", quantity: 200, unitType: "Minutes", pricePerUnit: 0.01, grossAmount: 2, discountAmount: 2, netAmount: 0, repositoryName: `${prefix}private-app` },
+				{ date: "2026-10-03T00:00:00Z", product: "actions", sku: "actions_linux_4_core", quantity: 10, unitType: "Minutes", pricePerUnit: 0.012, grossAmount: 0.12, discountAmount: 0, netAmount: 0.12, repositoryName: `${prefix}private-app` },
+				{ date: "2026-10-03T00:00:00Z", product: "actions", sku: "actions_storage", quantity: 50, unitType: "GigabyteHours", pricePerUnit: 0.0003, grossAmount: 0.02, discountAmount: 0.02, netAmount: 0, repositoryName: `${prefix}private-app` },
+				{ date: "2026-10-03T00:00:00Z", product: "copilot", sku: "copilot_ai_unit", quantity: 500, unitType: "ai-units", pricePerUnit: 0.01, grossAmount: 5, discountAmount: 5, netAmount: 0 }
+			];
+
 globalThis.fetch = async (url, init) => {
 	const u = new URL(String(url));
 	if (u.hostname !== "api.github.com") return real(url, init);
 	process.stderr.write(`[github] ${u.pathname}\n`);
 	if (mode === "rate-limit") return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
 	if (mode === "bad-token") return new Response('{"message":"Bad credentials"}', { status: 401 });
-	if (u.pathname === "/user") return Response.json({ login: "e2e-user" });
+	if (u.pathname === "/user") return Response.json({ login: "e2e-user", plan: { name: mode === "unknown-plan" ? "e2e-unknown" : mode === "pool-spent" ? "free" : "pro" } });
+	if (u.pathname === "/orgs/acme") return Response.json({ login: "acme", plan: { name: "free" } });
+	// Public repositories: their standard-runner minutes are free and must not count against the included amount.
+	if (u.pathname === "/users/e2e-user/repos" || u.pathname === "/orgs/acme/repos") {
+		const owner = u.pathname.split("/")[2];
+		return Response.json(u.searchParams.get("page") === "1" ? [{ name: "site", full_name: `${owner}/site`, private: false }] : []);
+	}
+	if (u.pathname === "/users/e2e-user/settings/billing/usage" || u.pathname === "/organizations/acme/settings/billing/usage") {
+		if (mode === "no-detail") return new Response('{"message":"Not Found"}', { status: 404 });
+		// The user's rows name repositories "owner/name", the organization's just "name", so both are matched.
+		return Response.json({ usageItems: detailed(u.pathname.startsWith("/users/") ? "e2e-user/" : "") });
+	}
 	if (u.pathname === "/copilot_internal/user") {
 		if (mode === "no-quota") return new Response('{"message":"Not Found"}', { status: 404 });
 		// Shape copied from a real reply; made-up figures.

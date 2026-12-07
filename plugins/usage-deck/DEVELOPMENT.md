@@ -34,7 +34,7 @@ git push --follow-tags
 | `src/actions/` | キーの表示(`claude-usage.ts`、`github-usage.ts`)と共通の押下・長押し処理(`usage-action.ts`) |
 | `src/lib/claude-cli.ts` | Claude Code CLI の探索と起動(`get_usage`、予備に `claude -p /usage`) |
 | `src/lib/claude-data.ts` | 使用量の応答をプラグイン内の形にまとめ直す(`limits[]`、追加利用、古さの判定) |
-| `src/lib/github.ts` | GitHub の課金 API(個人 / 組織) |
+| `src/lib/github.ts` | GitHub の課金 API(個人 / 組織)。Actions の無料枠の使用額は、詳細な利用明細(`…/settings/billing/usage`)から public リポジトリの行を除いて計算する(明細の割引には public リポジトリの無料分も入るため) |
 | `src/lib/poller.ts` | 表示中のキーがあるときだけ取得する共有ポーラー |
 | `src/lib/login.ts` | ログイン用スクリプトを新しいコンソールで開き、閉じたら再取得する |
 | `src/lib/sources.ts` | 全体設定とポーラーの定義。どのエラーがログインで直るかの判定(`claudeLoginFor` / `githubLoginFor`) |
@@ -85,6 +85,7 @@ git push --follow-tags
   - 古いキャッシュ、追加利用の上限なし・上限到達、取得中の設定変更、旧モデル名の変換
   - 起動時の引数・作業フォルダ・環境変数
   - GitHub の組織 API、不正な組織名、権限なし、レート制限、ログに応答本文が出ないこと
+  - Actions の残り時間(プランの枠から private リポジトリの標準ランナー分を引く計算、ランナー別の分換算、枠の手動指定、使い切り、プラン不明、明細を読めないとき、組織)
 - **Phase C**: Stream Deck の言語を `ja` にして、日本語表示を確認します。
 - **Phase D**: ログインが必要なキーを押したときの動きを確かめます。
   - 対応する bat の名前・引数・環境変数で開かれ、その bat が `login/` に実在すること
