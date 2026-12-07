@@ -65,12 +65,12 @@ async function startHost({ globals = {}, env = {}, preload, language = "en", cli
 				const msg = JSON.parse(String(raw));
 				log.push({ t: Date.now(), msg });
 				if (msg.event === "getGlobalSettings") {
-					ws.send(JSON.stringify({ event: "didReceiveGlobalSettings", payload: { settings: state.globals } }));
+					ws.send(JSON.stringify({ event: "didReceiveGlobalSettings", id: msg.id, payload: { settings: state.globals } }));
 				}
 				if (msg.event === "setSettings") keySettings.set(msg.context, msg.payload);
 				if (msg.event === "getSettings") {
 					const k = keySettings.get(msg.context) ?? {};
-					ws.send(JSON.stringify({ event: "didReceiveSettings", action: k.action ?? CLAUDE, context: msg.context, device: DEVICE,
+					ws.send(JSON.stringify({ event: "didReceiveSettings", id: msg.id, action: k.action ?? CLAUDE, context: msg.context, device: DEVICE,
 						payload: { controller: "Keypad", coordinates: { column: 0, row: 0 }, isInMultiAction: false, settings: k.settings ?? k, state: 0 } }));
 				}
 				if (msg.event === "registerPlugin") resolve();

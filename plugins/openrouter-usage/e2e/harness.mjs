@@ -48,7 +48,7 @@ async function startHost({ language = "en", mock = true } = {}) {
 			ws.on("message", (raw) => {
 				const msg = JSON.parse(String(raw));
 				log.push({ t: Date.now(), msg });
-				if (msg.event === "getGlobalSettings") ws.send(JSON.stringify({ event: "didReceiveGlobalSettings", payload: { settings: {} } }));
+				if (msg.event === "getGlobalSettings") ws.send(JSON.stringify({ event: "didReceiveGlobalSettings", id: msg.id, payload: { settings: {} } }));
 				if (msg.event === "registerPlugin") resolve();
 			});
 		});
