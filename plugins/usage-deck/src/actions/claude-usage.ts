@@ -2,9 +2,10 @@ import streamDeck, { action, type SendToPluginEvent } from "@elgato/streamdeck";
 
 import type { ClaudeUsage, ModelWindow, UsageWindow } from "../lib/claude";
 import { formatDuration, t } from "../lib/i18n";
-import type { Snapshot } from "../lib/poller";
+import type { LoginRequest } from "../lib/login";
+import type { FetchError, Snapshot } from "../lib/poller";
 import { type KeyFace, levelFor } from "../lib/render";
-import { claudePoller } from "../lib/sources";
+import { claudeLoginFor, claudePoller } from "../lib/sources";
 import { UsageAction } from "./usage-action";
 
 type Metric = "five_hour" | "seven_day" | "seven_day_model" | "extra_usage";
@@ -34,6 +35,10 @@ export class ClaudeUsageAction extends UsageAction<ClaudeUsage, Settings> {
 	protected readonly usageUrl = "https://claude.ai/settings/usage";
 
 	private lastItems = "";
+
+	protected override loginFor(error: FetchError): LoginRequest | undefined {
+		return claudeLoginFor(error);
+	}
 
 	/** Fills the model dropdown in the property inspector with the models the plan actually reports. */
 	override async onSendToPlugin(ev: SendToPluginEvent<{ event?: string }, Settings>): Promise<void> {
@@ -71,7 +76,7 @@ export class ClaudeUsageAction extends UsageAction<ClaudeUsage, Settings> {
 		const model = metric === "seven_day_model" ? findModel(data?.models ?? [], s.model) : undefined;
 		const label =
 			metric === "seven_day_model" ? t("label.seven_day_model", { model: model?.name ?? s.model ?? "?" }) : t(`label.${metric}`);
-		if (!data) return error ? { label, value: t(error.short, error.vars), level: "error" } : { label, value: "…", level: "neutral" };
+		if (!data) return error ? this.errorFace(label, error) : { label, value: "…", level: "neutral" };
 
 		// A cached answer from the CLI looks like a fresh one except for its server timestamp.
 		const stale = !!error || (!!data.asOf && Date.now() - Date.parse(data.asOf) > STALE_AFTER_MS);

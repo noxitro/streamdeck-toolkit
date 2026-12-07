@@ -2,11 +2,13 @@
 // FAKE_CLAUDE_MODE: ok | login | unavailable | unsupported | text-login | text-hang | hang | crash
 // FAKE_CLAUDE_VARIANT (with ok): uncapped | blocked | stale — changes the usage body.
 // FAKE_CLAUDE_DELAY_MS: wait before replying to get_usage.
+// FAKE_LOGIN_MARKER: once this file exists (e2e/fake-login.mjs creates it), mode login answers like ok.
 // Each invocation is appended to FAKE_CLAUDE_LOG as JSON (args, cwd, a few env facts) for the harness to assert on.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import readline from "node:readline";
 
-const mode = process.env.FAKE_CLAUDE_MODE ?? "ok";
+const signedIn = !!process.env.FAKE_LOGIN_MARKER && existsSync(process.env.FAKE_LOGIN_MARKER);
+const mode = process.env.FAKE_CLAUDE_MODE === "login" && signedIn ? "ok" : (process.env.FAKE_CLAUDE_MODE ?? "ok");
 const variant = process.env.FAKE_CLAUDE_VARIANT;
 const args = process.argv.slice(2);
 const hasEnv = (name) => Object.keys(process.env).some((k) => k.toUpperCase() === name);

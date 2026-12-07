@@ -3,10 +3,11 @@
 //   Phase A: plugin basics; GitHub through e2e/mock-github.mjs (E2E_REAL_GITHUB=1: the real API via `gh`, needs the user scope).
 //   Phase B: Claude through e2e/fake-claude.mjs (success, fallback, errors); GitHub organization billing and log hygiene.
 //   Phase C: Stream Deck language = ja.
+//   Phase D: a press on a key that needs a login opens the login script (through e2e/fake-login.mjs: no window, no real login).
 //   Phase R (only with E2E_REAL_CLAUDE=1): the real, auto-detected Claude Code CLI with the user's own login.
 // Unless Phase R is enabled, the real Claude Code CLI and the user's Claude login are never used.
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,8 @@ import { WebSocketServer } from "ws";
 
 const SOURCE_PLUGIN_DIR = fileURLToPath(new URL("../com.noxitro.usagedeck.sdPlugin/", import.meta.url));
 const FAKE_CLI = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
+const FAKE_LOGIN = fileURLToPath(new URL("./fake-login.mjs", import.meta.url));
+const FAKE_GH = fileURLToPath(new URL("./fake-gh.mjs", import.meta.url));
 const MOCK_GITHUB = new URL("./mock-github.mjs", import.meta.url);
 const REAL_GITHUB = process.env.E2E_REAL_GITHUB === "1";
 /** GitHub via the stub (a token so `gh` is never asked), or the real API when E2E_REAL_GITHUB=1. */
@@ -43,8 +46,12 @@ let hostCount = 0;
 /**
  * Starts the plugin against a fake Stream Deck.
  * @param cli fake CLI mode ("ok" | "login" | "unsupported" | "text-login" | "hang" | "crash"), or null for no fake CLI.
+ * @param gh fake `gh` mode ("token" | "none"), or null to leave `gh` alone (only reached when no token is set).
+ * @param loginRunner false to run without the stand-in login runner (never on Windows: a press would open a real console).
+ * @param signedIn start as if the login window had already been used (the stand-in CLIs answer as signed in).
+ * @param cwd the folder to run the plugin from (default: the temp copy), e.g. the same copy through a UNC path.
  */
-async function startHost({ globals = {}, env = {}, preload, language = "en", cli = "ok" } = {}) {
+async function startHost({ globals = {}, env = {}, preload, language = "en", cli = "ok", gh = null, loginRunner = true, signedIn = false, cwd = PLUGIN_DIR } = {}) {
 	const wss = new WebSocketServer({ port: 0 });
 	const port = wss.address().port;
 	const log = [];
@@ -75,6 +82,13 @@ async function startHost({ globals = {}, env = {}, preload, language = "en", cli
 	const cliEnv = cli
 		? { USAGE_DECK_CLAUDE_CLI: FAKE_CLI, FAKE_CLAUDE_MODE: cli, FAKE_CLAUDE_LOG: cliLog, USAGE_DECK_CLI_TIMEOUT_MS: "1500" }
 		: {};
+	const loginLog = path.join(TMP, `login-${hostCount}.jsonl`);
+	const loginMarker = path.join(TMP, `signed-in-${hostCount}`);
+	if (signedIn) writeFileSync(loginMarker, "");
+	// A press on a signed-out key must never open a real console or start a real login: always the stand-in.
+	if (!loginRunner && process.platform === "win32") throw new Error("loginRunner: false would open a real console on Windows");
+	const loginEnv = { ...(loginRunner && { USAGE_DECK_LOGIN_RUNNER: FAKE_LOGIN }), FAKE_LOGIN_LOG: loginLog, FAKE_LOGIN_MARKER: loginMarker };
+	const ghEnv = gh ? { USAGE_DECK_GH_CLI: FAKE_GH, FAKE_GH_MODE: gh } : {};
 	const info = {
 		application: { font: "", language, platform: "windows", platformVersion: "10.0.26200", version: "7.1.0.0" },
 		plugin: { uuid: "com.noxitro.usagedeck", version: "0.1.0.0" },
@@ -84,11 +98,14 @@ async function startHost({ globals = {}, env = {}, preload, language = "en", cli
 	};
 	const nodeArgs = [...(preload ? ["--import", String(preload)] : []), "bin/plugin.js",
 		"-port", String(port), "-pluginUUID", "com.noxitro.usagedeck", "-registerEvent", "registerPlugin", "-info", JSON.stringify(info)];
-	const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("USAGE_DECK_") && !k.startsWith("FAKE_CLAUDE_")));
+	const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("USAGE_DECK_") && !k.startsWith("FAKE_")
+		// A developer's GH_TOKEN / GITHUB_TOKEN would change which GitHub keys offer a login. Only a host that talks to
+		// the real API through the real gh (E2E_REAL_GITHUB=1, no stand-ins) keeps them.
+		&& ((REAL_GITHUB && !gh && !preload) || !/^(GH_TOKEN|GITHUB_TOKEN)$/i.test(k))));
 	const proc = spawn(process.execPath, nodeArgs, {
-		cwd: PLUGIN_DIR,
+		cwd,
 		// Credentials the plugin must NOT pass on to the CLI, and a config dir it must pass on.
-		env: { ...baseEnv, ANTHROPIC_API_KEY: "sk-e2e-must-be-stripped", anthropic_auth_token: "e2e-must-be-stripped", CLAUDE_CODE_OAUTH_TOKEN: "e2e-must-be-stripped", CLAUDE_CONFIG_DIR: TMP, ...cliEnv, ...env },
+		env: { ...baseEnv, ANTHROPIC_API_KEY: "sk-e2e-must-be-stripped", anthropic_auth_token: "e2e-must-be-stripped", CLAUDE_CODE_OAUTH_TOKEN: "e2e-must-be-stripped", CLAUDE_CONFIG_DIR: TMP, ...cliEnv, ...loginEnv, ...ghEnv, ...env },
 		stdio: ["ignore", "pipe", "pipe"]
 	});
 	const stderr = [];
@@ -107,6 +124,12 @@ async function startHost({ globals = {}, env = {}, preload, language = "en", cli
 		log, stderr, state,
 		/** Invocations of the fake CLI so far. */
 		cliCalls: () => { try { return readFileSync(cliLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } },
+		/** Login scripts the plugin has opened so far (through the stand-in runner). */
+		loginCalls: () => { try { return readFileSync(loginLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } },
+		/** Signs the stand-in CLIs out again (as if the login expired). */
+		signOut: () => rmSync(loginMarker, { force: true }),
+		/** Whether a stand-in login window has finished (it creates the marker when it closes). */
+		loginFinished: () => existsSync(loginMarker),
 		appear: (ctx, action, settings, col) => send("willAppear", ctx, action, keyPayload(settings, col)),
 		disappear: (ctx, action, settings, col) => send("willDisappear", ctx, action, keyPayload(settings, col)),
 		settings: (ctx, action, settings, col) => send("didReceiveSettings", ctx, action, keyPayload(settings, col)),
@@ -119,7 +142,9 @@ async function startHost({ globals = {}, env = {}, preload, language = "en", cli
 		waitFor: async (pred, { since = 0, timeout = 20_000 } = {}) => {
 			const end = Date.now() + timeout;
 			while (Date.now() < end) {
-				const hit = log.find((e) => e.t >= since && pred(e.msg));
+				// A predicate that takes no message waits for a condition outside the message log.
+				if (pred.length === 0 && pred()) return true;
+				const hit = pred.length === 0 ? undefined : log.find((e) => e.t >= since && pred(e.msg));
 				if (hit) return hit.msg;
 				await sleep(50);
 			}
@@ -220,7 +245,9 @@ console.log(`\n=== Phase A: plugin basics; GitHub ${REAL_GITHUB ? "over the real
 	t = Date.now();
 	h.keyDown("c1", CLAUDE, {}, 0);
 	h.keyUp("c1", CLAUDE, { metric: "five_hour" }, 0);
-	check("A10 short press on failing Claude key shows alert", !!(await h.waitFor((m) => m.event === "showAlert" && m.context === "c1", { since: t, timeout: 5000 })));
+	check("A10 short press on the signed-out Claude key opens the login script instead of alerting",
+		!!(await h.waitFor(() => h.loginCalls().length === 1, { timeout: 5000 })) && !(await h.waitFor((m) => m.event === "showAlert" && m.context === "c1", { since: t, timeout: 300 })),
+		`opened=${h.loginCalls().length}`);
 	check("A11 the legacy session key never reaches the plugin's log or stderr",
 		!pluginLog().includes("sk-ant-sid01-legacy-e2e") && !h.stderr.join("").includes("sk-ant-sid01-legacy-e2e"));
 	h.stop();
@@ -322,6 +349,14 @@ for (const [mode, expected, label] of [
 	const e0 = await h.waitFor(settled("e0"), { since: t0 });
 	save(`claude-${mode}`, e0);
 	check(label, !!e0 && textsOf(e0)[1] === expected, faceText(e0));
+	if (mode === "crash" || mode === "unavailable") {
+		// Not a login problem: a press retries and reports the failure, without opening anything.
+		const t = Date.now();
+		h.keyDown("e0", CLAUDE, {}, 0);
+		h.keyUp("e0", CLAUDE, { metric: "five_hour" }, 0);
+		const alerted = await h.waitFor((m) => m.event === "showAlert" && m.context === "e0", { since: t, timeout: 5000 });
+		check(`B19b press on '${expected}' shows the alert and opens no login window`, !!alerted && h.loginCalls().length === 0 && textsOf(e0).length === 2, `opened=${h.loginCalls().length}`);
+	}
 	h.stop();
 }
 {
@@ -444,7 +479,7 @@ console.log("\n=== Phase C: Stream Deck language = ja ===");
 	h.appear("jg", GITHUB, { metric: "actions", runner: "windows", budget: "2000" }, 1);
 	const jc = await h.waitFor(settled("jc"), { since: t0 });
 	save("ja-claude-signed-out", jc);
-	check("C1 ja: label and CLI error are Japanese", !!jc && textsOf(jc)[0] === "Claude 5時間" && textsOf(jc)[1] === "要ログイン", faceText(jc));
+	check("C1 ja: label, CLI error and the press hint are Japanese", !!jc && textsOf(jc)[0] === "Claude 5時間" && textsOf(jc)[1] === "要ログイン" && textsOf(jc)[2] === "押してログイン", faceText(jc));
 	const size = jc && Number(svgOf(jc).match(/font-size="(\d+)"[^>]*>要ログイン/)?.[1]);
 	check("C1b ja: full-width text is shrunk to fit the key (5 chars ≤ 25px)", !!size && size <= 25, `font-size=${size}`);
 	const jg = await h.waitFor(settled("jg"), { since: t0 });
@@ -466,6 +501,231 @@ console.log("\n=== Phase C: Stream Deck language = ja ===");
 	check("C5 ja: model label from the server name (Fable 週間)", !!j3 && textsOf(j3)[0] === "Fable 週間" && textsOf(j3)[1] === "98%", faceText(j3));
 	check("C6 ja: unreported model → 未検出", !!j1 && textsOf(j1)[0] === "Opus 週間" && textsOf(j1)[2] === "未検出", faceText(j1));
 	h.stop();
+}
+
+// ---------------------------------------------------------------- Phase D: a press signs in
+console.log("\n=== Phase D: a press on a key that needs a login opens the login script (stand-in runner) ===");
+const press = (h, ctx, action) => { h.keyDown(ctx, action, {}, 0); h.keyUp(ctx, action, {}, 0); };
+const alertFor = (ctx) => (m) => m.event === "showAlert" && m.context === ctx;
+{
+	// The "window" stays open for 1.5 s, then the stand-in CLI answers as signed in.
+	const h = await startHost({ cli: "login", env: { FAKE_LOGIN_DELAY_MS: "1500" } });
+	const t0 = Date.now();
+	h.appear("d0", CLAUDE, { metric: "five_hour" }, 0);
+	const d0 = await h.waitFor(settled("d0"), { since: t0 });
+	save("claude-signed-out-hint", d0);
+	check("D1 signed-out Claude key says a press signs in", !!d0 && textsOf(d0)[1] === "Run /login" && textsOf(d0)[2] === "Press to sign in", faceText(d0));
+
+	const t = Date.now();
+	press(h, "d0", CLAUDE);
+	const opened = await h.waitFor(() => h.loginCalls().length > 0, { since: 0, timeout: 8000 });
+	await sleep(300);
+	press(h, "d0", CLAUDE); // while the window is still open
+	const c = h.loginCalls()[0] ?? { args: [] };
+	check("D2 press on the signed-out Claude key opens login/claude-login.bat, which exists there",
+		!!opened && c.script === "claude-login.bat" && c.args.length === 0 && path.basename(c.cwd ?? "") === "login" && c.exists === true, JSON.stringify({ script: c.script, args: c.args, exists: c.exists }));
+	// Under the test seam the polls run `node fake-claude.mjs`, so the executable they resolve is this Node.
+	check("D3 the script gets the CLI the polls use, the same cleaned environment and its on-screen text",
+		c.claude === process.execPath && c.hasApiKey === false && c.hasAuthToken === false && c.hasOauthToken === false
+			&& /claude\.ai/.test(c.intro ?? "") && !!c.failed && !!c.done && c.missing === null,
+		JSON.stringify({ claude: c.claude === process.execPath, hasApiKey: c.hasApiKey, hasAuthToken: c.hasAuthToken, hasOauthToken: c.hasOauthToken, intro: c.intro, done: !!c.done }));
+	const d0b = await h.waitFor((m) => imageFor("d0")(m) && textsOf(m)[1] === "37%", { since: t, timeout: 10000 });
+	save("claude-after-login", d0b);
+	check("D4 when the window closes the key refetches by itself and shows usage", !!d0b, faceText(d0b));
+	check("D5 a second press while the window is open doesn't open another", h.loginCalls().length === 1, `opened=${h.loginCalls().length}`);
+	check("D6 opening the login is not reported as a failure (no alert)", !(await h.waitFor(alertFor("d0"), { since: t, timeout: 300 })));
+	h.stop();
+}
+if (!REAL_GITHUB) {
+	{
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "none" });
+		const t0 = Date.now();
+		h.appear("d1", GITHUB, { metric: "copilot" }, 0);
+		const d1 = await h.waitFor(settled("d1"), { since: t0 });
+		save("github-no-token-hint", d1);
+		check("D7 no token and gh signed out → 'No token' with the press hint", !!d1 && textsOf(d1)[1] === "No token" && textsOf(d1)[2] === "Press to sign in", faceText(d1));
+		const t = Date.now();
+		press(h, "d1", GITHUB);
+		const d1b = await h.waitFor((m) => imageFor("d1")(m) && textsOf(m)[1] === "35%", { since: t, timeout: 10000 });
+		const c = h.loginCalls()[0] ?? { args: [] };
+		check("D8 press opens login/github-login.bat login (with its own text); afterwards the key reads gh's new token and shows usage",
+			c.script === "github-login.bat" && c.args.join() === "login" && c.exists === true && /user/.test(c.intro ?? "") && !!c.missing && !!c.done
+				&& h.loginCalls().length === 1 && !!d1b, `${c.script} ${c.args} / ${faceText(d1b)}`);
+		h.stop();
+	}
+	{
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "token", env: { MOCK_GITHUB: "no-user-scope" } });
+		const t0 = Date.now();
+		h.appear("d2", GITHUB, { metric: "copilot" }, 0);
+		const d2 = await h.waitFor(settled("d2"), { since: t0 });
+		const t = Date.now();
+		press(h, "d2", GITHUB);
+		await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+		const c = h.loginCalls()[0] ?? { args: [] };
+		check("D9 gh token without the user scope → press opens github-login.bat refresh (adds the scope)",
+			!!d2 && textsOf(d2)[1] === "Needs user scope" && textsOf(d2)[2] === "Press to sign in" && c.script === "github-login.bat" && c.args.join() === "refresh" && c.exists === true
+				&& !(await h.waitFor(alertFor("d2"), { since: t, timeout: 300 })), `${faceText(d2)} / ${c.script} ${c.args}`);
+		h.stop();
+	}
+	{
+		// A token typed into the settings can't be fixed by signing gh in: the press only reports the failure.
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "token", env: { MOCK_GITHUB: "no-user-scope" }, globals: { githubToken: "ghp_e2e_mock" } });
+		const t0 = Date.now();
+		h.appear("d3", GITHUB, { metric: "copilot" }, 0);
+		const d3 = await h.waitFor(settled("d3"), { since: t0 });
+		const t = Date.now();
+		press(h, "d3", GITHUB);
+		const alerted = await h.waitFor(alertFor("d3"), { since: t, timeout: 5000 });
+		check("D10 a token from the settings without the scope → no hint, alert, no login window",
+			!!d3 && textsOf(d3)[1] === "Needs user scope" && textsOf(d3).length === 2 && !!alerted && h.loginCalls().length === 0, `${faceText(d3)} opened=${h.loginCalls().length}`);
+		h.stop();
+	}
+}
+{
+	const h = await startHost({ cli: "login", language: "ja" });
+	const t0 = Date.now();
+	h.appear("d4", CLAUDE, { metric: "five_hour" }, 0);
+	await h.waitFor(settled("d4"), { since: t0 });
+	press(h, "d4", CLAUDE);
+	await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+	const c = h.loginCalls()[0] ?? {};
+	check("D11 ja: the script's on-screen text is Japanese", /ログイン/.test(c.intro ?? "") && /ログイン/.test(c.failed ?? ""), c.intro);
+	h.stop();
+}
+if (process.platform !== "win32") {
+	// The scripts are Windows batch files: elsewhere a press reports the failure as before.
+	const h = await startHost({ cli: "login", loginRunner: false });
+	const t0 = Date.now();
+	h.appear("d5", CLAUDE, { metric: "five_hour" }, 0);
+	const d5 = await h.waitFor(settled("d5"), { since: t0 });
+	const t = Date.now();
+	press(h, "d5", CLAUDE);
+	check("D12 not Windows → no hint, a press shows the alert", !!d5 && textsOf(d5).length === 2 && !!(await h.waitFor(alertFor("d5"), { since: t, timeout: 5000 })), faceText(d5));
+	h.stop();
+}
+
+{
+	// Signed in at first (usage on the key), then signed out: the key keeps the old values with the stale dot.
+	const h = await startHost({ preload: MOCK_GITHUB, gh: "none", signedIn: true, env: { FAKE_LOGIN_DELAY_MS: "800" } });
+	const t0 = Date.now();
+	h.appear("d6", GITHUB, { metric: "copilot" }, 0);
+	const before = await h.waitFor((m) => settled("d6")(m) && textsOf(m)[1] === "35%", { since: t0 });
+	h.signOut();
+	await sleep(16_000); // past GitHub's manual-refresh debounce, so the press really refetches
+	const t = Date.now();
+	press(h, "d6", GITHUB);
+	const hinted = await h.waitFor((m) => imageFor("d6")(m) && textsOf(m)[2] === "Press to sign in", { since: t, timeout: 8000 });
+	save("github-signed-out-over-old-data", hinted);
+	const after = await h.waitFor((m) => imageFor("d6")(m) && textsOf(m)[1] === "35%" && textsOf(m)[2] !== "Press to sign in", { since: t + 800, timeout: 10000 });
+	check("D13 signed out while old values are shown → the bottom line says 'Press to sign in', the values and stale dot stay",
+		!!before && !!hinted && textsOf(hinted)[1] === "35%" && svgOf(hinted).includes('cx="130"'), faceText(hinted));
+	check("D14 that press opens the login (one window, no alert) and the key is back to normal after it",
+		h.loginCalls().length === 1 && h.loginCalls()[0].args.join() === "login" && !!after && !(await h.waitFor(alertFor("d6"), { since: t, timeout: 300 })),
+		`opened=${h.loginCalls().length} / ${faceText(after)}`);
+	h.stop();
+}
+{
+	// A second press while the window is open starts a fetch that is still running when the window closes.
+	// The CLI timeout is raised above the reply delay (the harness default is 1500 ms).
+	const h = await startHost({ cli: "login", env: { FAKE_CLAUDE_DELAY_MS: "1500", FAKE_LOGIN_DELAY_MS: "600", USAGE_DECK_CLI_TIMEOUT_MS: "6000" } });
+	const t0 = Date.now();
+	h.appear("d7", CLAUDE, { metric: "five_hour" }, 0);
+	await h.waitFor(settled("d7"), { since: t0 });
+	const t = Date.now();
+	press(h, "d7", CLAUDE);
+	await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+	press(h, "d7", CLAUDE); // while the window is open: starts a fetch that predates the sign-in
+	await h.waitFor(() => h.loginFinished(), { timeout: 8000 });
+	press(h, "d7", CLAUDE); // right after the window closed: joins that same fetch
+	const usage = await h.waitFor((m) => imageFor("d7")(m) && textsOf(m)[1] === "37%", { since: t, timeout: 15000 });
+	await sleep(500);
+	check("D15 a fetch that started before the sign-in doesn't reopen the window (press while open, and right after it closed); the key ends up showing usage",
+		!!usage && h.loginCalls().length === 1 && !(await h.waitFor(alertFor("d7"), { since: t, timeout: 300 })), `opened=${h.loginCalls().length} / ${faceText(usage)}`);
+	h.stop();
+}
+{
+	// The window closes after the key left the screen (page switched): no CLI run for nobody.
+	const h = await startHost({ cli: "login", env: { FAKE_LOGIN_DELAY_MS: "800" } });
+	const t0 = Date.now();
+	h.appear("d8", CLAUDE, { metric: "five_hour" }, 0);
+	await h.waitFor(settled("d8"), { since: t0 });
+	press(h, "d8", CLAUDE);
+	await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+	await sleep(200); // let the press's own fetch finish
+	h.disappear("d8", CLAUDE, { metric: "five_hour" }, 0);
+	const runs = h.cliCalls().length;
+	await sleep(1500);
+	check("D16 window closes after the key left the screen → no fetch until a key is shown again", h.cliCalls().length === runs, `runs ${runs} → ${h.cliCalls().length}`);
+	h.stop();
+}
+{
+	// Another source's window closing during a press must not swallow that press: the GitHub window closes while
+	// the Claude key's refresh runs.
+	for (const [mode, expectWindow, name] of [
+		["login", true, "D19 GitHub's window closes during a Claude press → the Claude window still opens"],
+		["unavailable", false, "D20 same, with a Claude error a login can't fix → the press still alerts"]
+	]) {
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "none", cli: mode, env: { FAKE_CLAUDE_DELAY_MS: "1500", FAKE_LOGIN_DELAY_MS: "500", USAGE_DECK_CLI_TIMEOUT_MS: "6000" } });
+		const t0 = Date.now();
+		h.appear("x1", GITHUB, { metric: "copilot" }, 0);
+		h.appear("x2", CLAUDE, { metric: "five_hour" }, 1);
+		await Promise.all([h.waitFor(settled("x1"), { since: t0 }), h.waitFor(settled("x2"), { since: t0 })]);
+		const t = Date.now();
+		press(h, "x1", GITHUB);
+		await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+		press(h, "x2", CLAUDE);
+		const outcome = expectWindow
+			? await h.waitFor(() => h.loginCalls().some((c) => c.script === "claude-login.bat"), { timeout: 10000 })
+			: await h.waitFor(alertFor("x2"), { since: t, timeout: 10000 });
+		check(name, !!outcome && h.loginFinished(), h.loginCalls().map((c) => c.script).join(", "));
+		h.stop();
+	}
+}
+if (process.platform === "win32") {
+	// The same plugin copy through the administrative share: cmd.exe can't run the bat from a UNC folder, so no hint
+	// and a plain alert. (127.0.0.1, not localhost: Node can't load an ES module from \\localhost\.)
+	const unc = `\\\\127.0.0.1\\${PLUGIN_DIR[0]}$${PLUGIN_DIR.slice(2)}`;
+	if (!existsSync(path.join(unc, "bin", "plugin.js"))) {
+		console.log(`SKIP  D21 UNC path (administrative share not reachable: ${unc})`);
+	} else {
+		const h = await startHost({ cli: "login", cwd: unc });
+		const t0 = Date.now();
+		h.appear("u0", CLAUDE, { metric: "five_hour" }, 0);
+		const u0 = await h.waitFor(settled("u0"), { since: t0 });
+		const t = Date.now();
+		press(h, "u0", CLAUDE);
+		const alerted = await h.waitFor(alertFor("u0"), { since: t, timeout: 5000 });
+		check("D21 plugin folder on a UNC path → no hint, a press alerts and opens nothing",
+			!!u0 && textsOf(u0)[1] === "Run /login" && textsOf(u0).length === 2 && !!alerted && h.loginCalls().length === 0, `${faceText(u0)} opened=${h.loginCalls().length}`);
+		h.stop();
+	}
+}
+if (!REAL_GITHUB) {
+	{
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "token", env: { MOCK_GITHUB: "bad-token" } });
+		const t0 = Date.now();
+		h.appear("d9", GITHUB, { metric: "copilot" }, 0);
+		const d9 = await h.waitFor(settled("d9"), { since: t0 });
+		press(h, "d9", GITHUB);
+		await h.waitFor(() => h.loginCalls().length > 0, { timeout: 8000 });
+		const c = h.loginCalls()[0] ?? { args: [] };
+		check("D17 gh's token rejected (401) → 'Auth error' with the hint; a press opens github-login.bat login",
+			!!d9 && textsOf(d9)[1] === "Auth error" && textsOf(d9)[2] === "Press to sign in" && c.args.join() === "login" && c.exists === true, `${faceText(d9)} / ${c.script} ${c.args}`);
+		h.stop();
+	}
+	{
+		// gh answers with GH_TOKEN instead of its stored login and refuses to sign in while it is set.
+		const h = await startHost({ preload: MOCK_GITHUB, gh: "token", env: { MOCK_GITHUB: "no-user-scope", GH_TOKEN: "e2e-env-token" } });
+		const t0 = Date.now();
+		h.appear("d10", GITHUB, { metric: "copilot" }, 0);
+		const d10 = await h.waitFor(settled("d10"), { since: t0 });
+		const t = Date.now();
+		press(h, "d10", GITHUB);
+		const alerted = await h.waitFor(alertFor("d10"), { since: t, timeout: 5000 });
+		check("D18 GH_TOKEN in the environment → no hint, a press alerts and opens nothing",
+			!!d10 && textsOf(d10)[1] === "Needs user scope" && textsOf(d10).length === 2 && !!alerted && h.loginCalls().length === 0, `${faceText(d10)} opened=${h.loginCalls().length}`);
+		h.stop();
+	}
 }
 
 // ---------------------------------------------------------------- Phase R: the real CLI (opt-in)

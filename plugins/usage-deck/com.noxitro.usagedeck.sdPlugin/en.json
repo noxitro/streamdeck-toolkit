@@ -32,7 +32,19 @@
 			"unlimited": "Unlimited"
 		},
 		"sub": {
-			"budget": "{pct}% of {budget}"
+			"budget": "{pct}% of {budget}",
+			"pressLogin": "Press to sign in"
+		},
+		"login": {
+			"claude": {
+				"intro": "Signing the Claude Code CLI in to claude.ai. Finish in the browser that opens."
+			},
+			"github": {
+				"intro": "Signing the GitHub CLI in with the user scope (needed to read billing data). Follow the steps below.",
+				"missing": "The GitHub CLI (gh) is not installed. Install it, or enter a personal access token in the key's settings."
+			},
+			"failed": "Sign-in did not finish. Close this window and press the key to try again.",
+			"done": "Signed in. The key updates when this window closes."
 		},
 		"dur": {
 			"now": "now",
