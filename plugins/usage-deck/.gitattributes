@@ -1,0 +1,2 @@
+# Batch files break on LF line endings (labels are not found).
+*.bat text eol=crlf

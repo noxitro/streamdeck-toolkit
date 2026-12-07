@@ -1,10 +1,11 @@
 import { action } from "@elgato/streamdeck";
 
 import type { GitHubUsage, UsageItem } from "../lib/github";
-import type { Snapshot } from "../lib/poller";
+import type { LoginRequest } from "../lib/login";
+import type { FetchError, Snapshot } from "../lib/poller";
 import { t } from "../lib/i18n";
 import { formatCompact, type KeyFace, levelFor } from "../lib/render";
-import { githubPoller } from "../lib/sources";
+import { githubLoginFor, githubPoller } from "../lib/sources";
 import { UsageAction } from "./usage-action";
 
 type Settings = {
@@ -24,11 +25,15 @@ export class GitHubUsageAction extends UsageAction<GitHubUsage, Settings> {
 	protected readonly poller = githubPoller;
 	protected readonly usageUrl = "https://github.com/settings/billing/usage";
 
+	protected override loginFor(error: FetchError): LoginRequest | undefined {
+		return githubLoginFor(error);
+	}
+
 	protected face({ data, error }: Snapshot<GitHubUsage>, s: Settings): KeyFace {
 		const metric = s.metric ?? "copilot";
 		const runner = s.runner ?? "all";
 		const label = t(metric === "copilot" ? "label.copilot" : `label.actions.${runner}`);
-		if (!data) return error ? { label, value: t(error.short, error.vars), level: "error" } : { label, value: "…", level: "neutral" };
+		if (!data) return error ? this.errorFace(label, error) : { label, value: "…", level: "neutral" };
 
 		const stale = !!error;
 		const warnAt = Number(s.warnAt ?? 70);

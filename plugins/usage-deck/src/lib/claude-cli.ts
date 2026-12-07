@@ -50,6 +50,11 @@ export async function fetchViaCli(configuredPath: string | undefined): Promise<C
 	}
 }
 
+/** The executable the usage polls run, for the login script to run too. */
+export async function claudeExecutable(configuredPath: string | undefined): Promise<string> {
+	return (await resolveCli(configuredPath)).file;
+}
+
 // --- locating the CLI ---------------------------------------------------------------------------
 
 let resolved: { key: string; cmd: Command } | undefined;
@@ -243,7 +248,7 @@ async function start(cmd: Command, args: string[], stdin: boolean): Promise<Chil
  * injected OAuth token, another endpoint) or think it runs inside another Claude Code session. Matched
  * case-insensitively, as Windows treats env names. CLAUDE_CONFIG_DIR is kept so a custom config dir works.
  */
-function cliEnv(): NodeJS.ProcessEnv {
+export function cliEnv(): NodeJS.ProcessEnv {
 	return Object.fromEntries(
 		Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDE_AGENT_|CLAUDECODE$|USE_(LOCAL|STAGING)_OAUTH$)/i.test(k))
 	);

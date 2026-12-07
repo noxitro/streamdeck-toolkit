@@ -129,8 +129,11 @@ async function fetchCopilotQuota(token: string): Promise<CopilotQuota | undefine
 }
 
 async function ghCliToken(): Promise<string | undefined> {
+	// Test seam: run a JS stand-in for gh with this Node. Only the plugin's own environment can set it.
+	const fake = process.env.USAGE_DECK_GH_CLI;
+	const [file, prefix] = fake ? [process.execPath, [fake]] : ["gh", []];
 	try {
-		const { stdout } = await promisify(execFile)("gh", ["auth", "token"], { windowsHide: true, timeout: 10_000 });
+		const { stdout } = await promisify(execFile)(file, [...prefix, "auth", "token"], { windowsHide: true, timeout: 10_000 });
 		return stdout.trim() || undefined;
 	} catch {
 		return undefined;

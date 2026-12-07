@@ -6,6 +6,8 @@ export type Snapshot<T> = {
 	fetchedAt?: number;
 	/** The last error, cleared on the next successful fetch. */
 	error?: FetchError;
+	/** When the fetch behind the latest result (data or error) started, in performance.now() time. */
+	startedAt?: number;
 };
 
 /** An error with a short, translatable message for the key face. */
@@ -70,6 +72,16 @@ export class Poller<T> {
 		return this.tick();
 	}
 
+	/**
+	 * Fetch anew, e.g. after a sign-in: a fetch already running may have started before it, so wait for that one
+	 * and start another. Nothing while no key is visible (the next subscribe fetches anyway).
+	 */
+	async refetch(): Promise<void> {
+		await this.inFlight;
+		if (this.listeners.size === 0) return;
+		return this.tick();
+	}
+
 	/** Drop cached data and refetch, e.g. after credentials or the source change. */
 	reset(): void {
 		this.generation++;
@@ -85,17 +97,18 @@ export class Poller<T> {
 		this.stop();
 		const generation = this.generation;
 		const current = () => generation === this.generation;
+		const startedAt = performance.now();
 		this.inFlight = this.fetcher()
 			.then((data) => {
 				if (!current()) return;
-				this.snapshot = { data, fetchedAt: Date.now() };
+				this.snapshot = { data, fetchedAt: Date.now(), startedAt };
 				this.currentDelay = this.intervalMs;
 			})
 			.catch((e: unknown) => {
 				if (!current()) return;
 				const error = e instanceof FetchError ? e : new FetchError("err.generic", String(e));
 				streamDeck.logger.warn(`[${this.name}] ${error.message}`);
-				this.snapshot = { ...this.snapshot, error };
+				this.snapshot = { ...this.snapshot, error, startedAt };
 				this.currentDelay = error.backoff ? Math.min(this.currentDelay * 2, 30 * 60_000) : this.intervalMs;
 			})
 			.finally(() => {
